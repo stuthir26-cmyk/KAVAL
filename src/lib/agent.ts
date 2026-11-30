@@ -10,7 +10,7 @@ import type { Ledger } from "./ledger";
 import { runTest, TOOL_DOCS, K8S_REASONS, PATTERN_HINT, cleanArgs } from "./tools";
 import { generate, type CallOptions } from "./gemini";
 
-export const STEP_BUDGET = 4;
+export const STEP_BUDGET = Math.max(1, Math.min(10, Number(process.env.KAVAL_STEP_BUDGET ?? 6) || 6));
 
 export interface AgentStep {
   tool: string;
@@ -33,6 +33,7 @@ function declarations(services: string[]): FunctionDeclaration[] {
     mk("logs_match", { pattern: { type: "string", description: PATTERN_HINT } }, ["pattern"]),
     mk("recent_change", {}, []),
     mk("k8s_event", { reason: { type: "string", enum: K8S_REASONS, description: "Kubernetes event reason" } }, ["reason"]),
+    mk("get_trace", {}, []),
   ];
 }
 

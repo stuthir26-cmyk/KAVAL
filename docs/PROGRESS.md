@@ -9,20 +9,23 @@ The app runs end to end on localhost on replayed incidents, with or without a Ge
 
 | Area | Status |
 |---|---|
-| Product docs (PRD, implementation plan, description) | Done, in `docs/` |
+| Product docs (PRD, implementation plan, description, B3 protocol, individual plans) | Done, in `docs/` |
 | Who-broke-first ranking, evidence ledger, citation lock | Done |
 | Gemini hypotheses with falsification tests | Done, scored with Flash-Lite (see below) |
 | Gemini tool-calling round (up to 4 extra read-only tests) | Done, part of the Gemini run |
 | Rule-based fallback on no key, 429 or timeout, with retries | Done |
 | Gated fix: dry run, approve or block, signed token, allowlist, audit log | Done (apply is simulated) |
 | Engineer decision: confirm, correct or reject, saved to history ("Seen before") | Done |
-| UI: incident list, "How it spread" lane chart, verdict, suspects, fix, evidence drawer | Done, redesigned 30 Nov |
-| Paste-an-alert input | Done |
+| UI: incident list, "How it spread" lane chart, verdict, suspects, fix, evidence drawer, provenance badges | Done, updated 30 Nov |
+| Paste-an-alert input + Alertmanager/plain-text auto-matching | Done |
+| LiveSource (`PROM_URL`, `LOKI_URL`, `OPENSEARCH_URL`, `JAEGER_URL`) & GCP stretch adapters | Done (verified with local mock server; not yet run against live cluster) |
+| OTel Demo stack scripts (`scripts/otel/`) & recorder (`scripts/record-fixture.ts`) | Done (ready for Docker host) |
+| Stretch: cited postmortem draft (with reviewer-edit counter) & Slack approval card | Done |
 | Eval script with baselines, `--repeats`, `--only`, `--no-gemini` | Done |
 | 14 scenarios (12 faults across 4 types, 2 decoys, 2 with missing data) | Done, **synthetic** |
-| Recorded fixtures from a real app | **Not done.** Blocked in our cloud sandbox (image registry not reachable). Needs a laptop or VM with Docker and kind |
+| Recorded fixtures from a real app | **Not run yet.** Needs a machine with Docker/`kind` (`docker`/`kubectl` unavailable here) |
 | Live apply against a real cluster | Not run yet |
-| B3 human baseline (Grafana-only timing) | Not run yet |
+| B3 human baseline (Grafana-only timing) | Protocol ready (`docs/b3-protocol.md`); 0 of 3–5 sessions run yet |
 
 ## Results so far
 
