@@ -104,7 +104,8 @@ export type TestTool =
   | "metric_anomalous"
   | "logs_match"
   | "recent_change"
-  | "k8s_event";
+  | "k8s_event"
+  | "get_trace";
 
 export interface FalsificationTest {
   tool: TestTool;

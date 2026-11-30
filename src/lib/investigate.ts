@@ -10,7 +10,7 @@ import type { CauseType, Claim, FalsificationTest, Hypothesis, Telemetry, TestTo
 import { analyse, rankSuspects, type Analysis } from "./analysis";
 import { buildLedger, rawItemCount, hhmmss, type Ledger } from "./ledger";
 import { runTest, TOOL_DOCS, K8S_REASONS, PATTERN_HINT, cleanArgs } from "./tools";
-import { generateJson, GeminiUnavailable, newUsage, costUsd, DEFAULT_MODEL, geminiConfigured, type Usage } from "./gemini";
+import { generateJson, GeminiUnavailable, newUsage, costUsd, getDefaultModel, geminiConfigured, type Usage } from "./gemini";
 import { validateClaim, citationValidity } from "./validate";
 import { proposeAction } from "./actions";
 import { runAgent, type AgentStep } from "./agent";
@@ -369,7 +369,7 @@ Mention what is still uncertain, including any missing data. Do not call the cau
     similar,
     mode,
     fallback_reason: fallbackReason,
-    model: mode === "gemini" ? DEFAULT_MODEL : undefined,
+    model: mode === "gemini" ? getDefaultModel() : undefined,
     top,
     confidence: +conf.toFixed(2),
     confidence_notes: notes,
