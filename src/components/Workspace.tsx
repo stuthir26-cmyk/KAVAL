@@ -10,6 +10,7 @@ import { IconFail, IconPass, IconUnknown, IconWarn } from "./Icons";
 interface ScenarioSummary {
   id: string;
   title: string;
+  dataset?: "recorded" | "synthetic";
   window_start: string;
   alerts: number;
   services_alerting: number;
@@ -22,9 +23,10 @@ interface Health {
   gemini_configured: boolean;
   model: string;
   apply_mode: "live" | "simulated";
+  live_source?: { configured: boolean };
 }
 interface CaseState {
-  verdict?: Verdict;
+  verdict?: Verdict & { matched_reason?: string };
   error?: string;
   diagnosis?: { decision: "confirm" | "correct" | "reject"; service?: string };
   action?: { decision: "approve" | "block"; token?: string; result?: string; error?: string };
@@ -39,7 +41,6 @@ const CAUSE_LABEL: Record<string, string> = {
   resource_exhaustion: "resource exhaustion",
   other: "other",
 };
-const hhmm = (ts: string) => ts.slice(11, 16);
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -60,6 +61,8 @@ export default function Workspace() {
   const [simulate429, setSimulate429] = useState(false);
   const [dropTraces, setDropTraces] = useState(false);
   const [alertText, setAlertText] = useState("");
+  const [matchAlertText, setMatchAlertText] = useState("");
+  const [matchError, setMatchError] = useState<string | null>(null);
   const [evidenceId, setEvidenceId] = useState<string | null>(null);
   const [tab, setTab] = useState<"evidence" | "audit">("evidence");
   const [panelOpen, setPanelOpen] = useState(false);
@@ -132,6 +135,38 @@ export default function Workspace() {
       if (typeof window !== "undefined" && window.matchMedia("(min-width: 1600px)").matches) setPanelOpen(!!firstCited);
     } catch (e) {
       patch(id, { error: (e as Error).message });
+    } finally {
+      if (timer.current) clearInterval(timer.current);
+      setLoadingId(null);
+    }
+  };
+
+  const runFromAlert = async () => {
+    const raw = matchAlertText.trim();
+    if (!raw) return;
+    setMatchError(null);
+    setLoadingId("alert-match");
+    setElapsed(0);
+    const t0 = Date.now();
+    timer.current = setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 250);
+    setEvidenceId(null);
+    try {
+      const verdict = await post<Verdict & { matched_reason?: string }>("/api/investigate", {
+        alert_text: raw,
+        simulate: simulate429 ? "429" : undefined,
+        drop: dropTraces ? ["trace"] : [],
+      });
+      const targetId = verdict.scenario_id ?? selectedId ?? scenarios?.[0]?.id;
+      if (targetId) {
+        setSelectedId(targetId);
+        patch(targetId, { verdict, error: undefined });
+      }
+      const firstCited = verdict.claims.find((c) => c.verified)?.evidence_ids[0] ?? verdict.evidence[0]?.id ?? null;
+      setEvidenceId(firstCited);
+      setTab("evidence");
+      if (typeof window !== "undefined" && window.matchMedia("(min-width: 1600px)").matches) setPanelOpen(!!firstCited);
+    } catch (e) {
+      setMatchError((e as Error).message);
     } finally {
       if (timer.current) clearInterval(timer.current);
       setLoadingId(null);
@@ -244,6 +279,34 @@ export default function Workspace() {
             <h2 className="t-label">Incidents</h2>
             <span className="t-label">Alerts</span>
           </div>
+          <details className="inbox-paste">
+            <summary>Paste an alert to match</summary>
+            <div className="field" style={{ marginTop: 8 }}>
+              <label htmlFor="match-alert-input" className="sr-only">
+                Paste Alertmanager JSON or alert text
+              </label>
+              <textarea
+                id="match-alert-input"
+                rows={3}
+                maxLength={1200}
+                value={matchAlertText}
+                onChange={(e) => setMatchAlertText(e.target.value)}
+                placeholder="Paste Alertmanager JSON or alert text (e.g. [FIRING] HighErrorRate checkoutservice)"
+              />
+              {matchError && (
+                <p className="t-small" role="alert">
+                  {matchError}
+                </p>
+              )}
+              <button
+                className="btn btn-primary"
+                onClick={runFromAlert}
+                disabled={!matchAlertText.trim() || loadingId !== null}
+              >
+                {loadingId === "alert-match" ? `Matching… ${elapsed}s` : "Match & investigate"}
+              </button>
+            </div>
+          </details>
           {listError && <p className="empty">Couldn&rsquo;t load incidents ({listError}). Check that the server is running, then reload.</p>}
           {!scenarios && !listError && (
             <div style={{ display: "grid", gap: 12, padding: 16 }} aria-label="Loading incidents">
@@ -264,18 +327,23 @@ export default function Workspace() {
                     <span className="count num" aria-label={`${s.alerts} alerts`}>
                       {s.alerts}
                     </span>
-                    {c?.verdict && (
-                      <span className="done">
-                        Checked: <span className="mono">{c.verdict.top?.service ?? "no cause survived"}</span>
-                        {c.diagnosis ? `, ${c.diagnosis.decision}ed` : ""}
-                      </span>
-                    )}
+                    <span className="done">
+                      <span className="dataset-badge">{s.dataset === "recorded" ? "Recorded" : "Synthetic"}</span>
+                      {c?.verdict && (
+                        <>
+                          {" "}· <span className="mono">{c.verdict.top?.service ?? "no cause"}</span>
+                          {c.diagnosis ? `, ${c.diagnosis.decision}ed` : ""}
+                        </>
+                      )}
+                    </span>
                   </button>
                 </li>
               );
             })}
           </ul>
-          <p className="trust">CodeRed &rsquo;26 prototype. Incidents are replays; nothing here touches a real system.</p>
+          <p className="trust">
+            CodeRed &rsquo;26 prototype. {health?.live_source?.configured ? "LiveSource configured locally; replay fixtures labelled." : "Incidents are replays; nothing here touches a real system."}
+          </p>
         </nav>
 
         {/* ---- the incident sheet */}
@@ -287,7 +355,7 @@ export default function Workspace() {
               <header className="case-head">
                 <div className="case-title">
                   <span className="t-label">
-                    Incident {scenario.id} · {scenario.window_start.slice(0, 10)}
+                    Incident {scenario.id} · {scenario.window_start.slice(0, 10)} · {scenario.dataset === "recorded" ? "Recorded" : "Synthetic"}
                   </span>
                   <h1 className="t-display">{scenario.title}</h1>
                   <p className="muted measure">
@@ -348,6 +416,14 @@ export default function Workspace() {
 
               {v && !loading && (
                 <>
+                  {v.matched_reason && (
+                    <div className="banner" role="status">
+                      <IconPass />
+                      <span>
+                        <b>Alert matched:</b> {v.matched_reason}.
+                      </span>
+                    </div>
+                  )}
                   {v.mode === "fallback" && (
                     <div className="banner" role="status">
                       <IconWarn />
@@ -606,6 +682,18 @@ export default function Workspace() {
 
                     <DecisionBar v={v} cs={cs} busy={busy} onDecide={decide} />
 
+                    <PostmortemBox
+                      key={`pm-${v.investigation_id}`}
+                      v={v}
+                      scenarioTitle={scenario.title}
+                      diagnosis={cs.diagnosis}
+                      onLogged={() => {
+                        if (tab === "audit") loadAudit();
+                      }}
+                    />
+
+                    <SlackPreviewBox key={`sl-${v.investigation_id}`} v={v} />
+
                     <section className="stats" aria-label="Investigation cost and effort">
                       <Stat label="Alerts in" value={`${v.stats.alerts_in}`} sub={`grouped into ${v.stats.incidents_out} incident`} />
                       <Stat label="Gemini read" value={`${v.stats.evidence_items} items`} sub={`of ${v.stats.raw_items.toLocaleString("en-US")} raw`} />
@@ -786,5 +874,164 @@ function DecisionBar({ v, cs, busy, onDecide }: { v: Verdict; cs: CaseState; bus
         </div>
       )}
     </section>
+  );
+}
+
+function PostmortemBox({
+  v,
+  scenarioTitle,
+  diagnosis,
+  onLogged,
+}: {
+  v: Verdict;
+  scenarioTitle: string;
+  diagnosis?: { decision: "confirm" | "correct" | "reject"; service?: string };
+  onLogged: () => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [initialDraft, setInitialDraft] = useState<string>("");
+  const [edits, setEdits] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  const generate = async () => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const r = await post<{ draft: string }>("/api/postmortem", {
+        investigation_id: v.investigation_id,
+        verdict: v,
+        scenario_title: scenarioTitle,
+        diagnosis,
+      });
+      setDraft(r.draft);
+      setInitialDraft(r.draft);
+      setEdits(0);
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyDraft = async () => {
+    if (!draft) return;
+    try {
+      await navigator.clipboard.writeText(draft);
+      setStatus("Copied Markdown draft.");
+    } catch {
+      setStatus("Copy unavailable in this browser.");
+    }
+  };
+
+  const logReview = async () => {
+    setBusy(true);
+    try {
+      await post("/api/postmortem", {
+        investigation_id: v.investigation_id,
+        scenario_id: v.scenario_id,
+        save_audit: true,
+        edits_count: edits,
+      });
+      setStatus(`Logged postmortem review (${edits} edit${edits === 1 ? "" : "s"}).`);
+      onLogged();
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const linesChanged =
+    draft !== null && draft !== initialDraft
+      ? Math.abs(draft.split("\n").length - initialDraft.split("\n").length) + (edits > 0 ? 1 : 0)
+      : 0;
+
+  return (
+    <details className="paste" style={{ marginTop: 0 }}>
+      <summary>Cited postmortem draft</summary>
+      <div className="field" style={{ marginTop: 8 }}>
+        {draft === null ? (
+          <div className="row">
+            <button className="btn" onClick={generate} disabled={busy}>
+              {busy ? "Drafting…" : "Draft postmortem"}
+            </button>
+            <span className="muted t-small measure">Drafts Markdown from verified claims and the audit log.</span>
+          </div>
+        ) : (
+          <>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <span className="t-label">Draft — requires human review</span>
+              <span className="num muted t-small">
+                {edits} reviewer edit{edits === 1 ? "" : "s"}
+                {linesChanged > 0 ? " (modified)" : ""}
+              </span>
+            </div>
+            <label htmlFor={`pm-${v.investigation_id}`} className="sr-only">
+              Postmortem draft markdown
+            </label>
+            <textarea
+              id={`pm-${v.investigation_id}`}
+              rows={10}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setEdits((n) => n + 1);
+              }}
+            />
+            <div className="row">
+              <button className="btn" onClick={copyDraft}>
+                Copy draft
+              </button>
+              <button className="btn" onClick={logReview} disabled={busy}>
+                Log review
+              </button>
+              <button className="btn btn-quiet" onClick={generate} disabled={busy}>
+                Refresh
+              </button>
+            </div>
+          </>
+        )}
+        {status && <p className="muted t-small">{status}</p>}
+      </div>
+    </details>
+  );
+}
+
+function SlackPreviewBox({ v }: { v: Verdict }) {
+  const [card, setCard] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const preview = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await post<{ card: unknown; posted: boolean }>("/api/slack", {
+        investigation_id: v.investigation_id,
+        verdict: v,
+      });
+      setCard(JSON.stringify(r.card, null, 2));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details className="paste" style={{ marginTop: 0 }}>
+      <summary>Slack approval card preview</summary>
+      <div className="field" style={{ marginTop: 8 }}>
+        <div className="row">
+          <button className="btn" onClick={preview} disabled={busy}>
+            {busy ? "Building…" : card ? "Refresh card" : "Preview Slack card"}
+          </button>
+          <span className="muted t-small measure">Formats Approve/Block buttons backed by the same policy and HMAC token.</span>
+        </div>
+        {err && <p className="t-small">{err}</p>}
+        {card && <pre className="cmd">{card}</pre>}
+      </div>
+    </details>
   );
 }

@@ -1,4 +1,4 @@
-import { SCENARIOS } from "@/fixtures";
+import { isRecordedScenario, SCENARIOS } from "@/fixtures";
 import { lanesOf } from "@/lib/lanes";
 
 // Scenario list for the alert inbox. Ground truth is deliberately left out.
@@ -9,6 +9,7 @@ export async function GET() {
       return {
         id: s.id,
         title: s.title,
+        dataset: isRecordedScenario(s) ? "recorded" : "synthetic",
         window_start: s.telemetry.start,
         alerts: s.telemetry.alerts.length,
         services_alerting: new Set(s.telemetry.alerts.map((a) => a.service)).size,
