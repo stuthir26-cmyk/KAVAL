@@ -1,0 +1,43 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { appendAudit } from "@/lib/store";
+import { checkPolicy, verifyApproval } from "@/lib/actions";
+import type { ProposedAction } from "@/lib/types";
+
+const run = promisify(execFile);
+
+// Applies an approved action. Requires the approval token and passes the policy check.
+// Real execution only when KAVAL_ALLOW_APPLY=true on a local machine with kubectl;
+// otherwise (replay mode, Vercel) it is a labelled simulation and changes nothing.
+export async function POST(req: Request) {
+  const b = await req.json().catch(() => null);
+  const action: ProposedAction | undefined = b?.action;
+  if (!b?.investigation_id || !action?.apply_command) return Response.json({ error: "Need investigation_id and action." }, { status: 400 });
+
+  if (!verifyApproval(b.investigation_id, action.id, action.apply_command, b.token)) {
+    appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `No valid approval for: ${action.apply_command}` });
+    return Response.json({ error: "Refused: this action has not been approved by an engineer." }, { status: 403 });
+  }
+  const policy = checkPolicy(action.apply_command);
+  if (!policy.ok) {
+    appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `${policy.reason}: ${action.apply_command}` });
+    return Response.json({ error: policy.reason }, { status: 403 });
+  }
+
+  const live = process.env.KAVAL_ALLOW_APPLY === "true" && !process.env.VERCEL;
+  if (!live) {
+    return Response.json({
+      simulated: true,
+      output: `Replay mode: nothing was changed. On a live cluster Kaval would first run:\n  ${action.command}\nthen, after this approval:\n  ${action.apply_command}`,
+    });
+  }
+  const args = action.apply_command.split(" ").slice(1); // policy guarantees a plain kubectl command, no shell
+  try {
+    const dry = await run("kubectl", [...args, "--dry-run=server", "-o", "yaml"], { timeout: 20000 });
+    const real = await run("kubectl", args, { timeout: 20000 });
+    appendAudit({ investigation_id: b.investigation_id, actor: "kaval", kind: "action", decision: "approve", detail: `Applied after approval: ${action.apply_command}` });
+    return Response.json({ simulated: false, output: `${dry.stdout.slice(0, 2000)}\n---\n${real.stdout}` });
+  } catch (e) {
+    return Response.json({ error: `kubectl failed: ${(e as Error).message.slice(0, 400)}` }, { status: 500 });
+  }
+}

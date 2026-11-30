@@ -1,0 +1,16 @@
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: catalog-cpu
+  namespace: default
+spec:
+  mode: all
+  selector:
+    namespaces: [default]
+    labelSelectors:
+      app: productcatalogservice
+  stressors:
+    cpu:
+      workers: 2
+      load: 100
+  duration: "15m"

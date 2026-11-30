@@ -1,0 +1,137 @@
+// Deterministic signal analysis: normal bands, onsets, and the who-broke-first ranking.
+// No AI here. This is the part that shrinks what Gemini has to read.
+
+import type { MetricName, Suspect, Telemetry } from "./types";
+import { downstreamOf, graphOf, type CallGraph } from "./topology";
+
+export const PRIMARY: MetricName[] = ["error_rate", "p95_ms", "restarts"];
+export const SECONDARY: MetricName[] = ["cpu", "mem_mb"];
+const BASELINE_POINTS = 24; // first 6 minutes are treated as "normal"
+
+export interface SignalOnset {
+  service: string;
+  metric: MetricName | "absent";
+  index: number;
+  ts: string;
+  band: number; // upper edge of normal
+  before: number; // typical value before onset
+  after: number; // peak after onset
+}
+
+export interface Analysis {
+  onsets: Record<string, SignalOnset[]>; // per service, sorted by index
+  primaryOnset: Record<string, SignalOnset | null>;
+  firstOnset: Record<string, SignalOnset | null>;
+}
+
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+export function tsAt(t: Telemetry, index: number): string {
+  return new Date(Date.parse(t.start) + index * t.step_s * 1000).toISOString().replace(".000Z", "Z");
+}
+
+export function indexAt(t: Telemetry, ts: string): number {
+  return Math.round((Date.parse(ts) - Date.parse(t.start)) / 1000 / t.step_s);
+}
+
+function band(series: number[], metric: MetricName): { upper: number; typical: number } {
+  const base = series.slice(0, BASELINE_POINTS).filter(isNum);
+  if (!base.length) return { upper: Infinity, typical: NaN };
+  const mean = base.reduce((a, b) => a + b, 0) / base.length;
+  const sd = Math.sqrt(base.reduce((a, b) => a + (b - mean) ** 2, 0) / base.length);
+  const floor: Record<MetricName, number> = {
+    error_rate: 0.02, // ignore anything under 2 points of error rate
+    p95_ms: Math.max(mean * 0.6, 15),
+    restarts: 0.5,
+    cpu: 0.35,
+    mem_mb: mean * 0.3,
+  };
+  return { upper: mean + Math.max(3 * sd, floor[metric]), typical: mean };
+}
+
+export function analyse(t: Telemetry): Analysis {
+  const onsets: Analysis["onsets"] = {};
+  for (const s of t.services) {
+    const list: SignalOnset[] = [];
+    const m = t.metrics[s] ?? {};
+    for (const metric of [...PRIMARY, ...SECONDARY]) {
+      const series = (m[metric] ?? []).map((v) => (v === null ? NaN : v)) as number[];
+      if (!series.length) continue;
+      const { upper, typical } = band(series, metric);
+      for (let i = BASELINE_POINTS; i < series.length - 1; i++) {
+        const a = series[i];
+        const b = series[i + 1];
+        if (isNum(a) && isNum(b) && a > upper && b > upper) {
+          const peak = Math.max(...series.slice(i).filter(isNum));
+          list.push({ service: s, metric, index: i, ts: tsAt(t, i), band: upper, before: typical, after: peak });
+          break;
+        }
+      }
+      // Series that stops reporting (pods gone) counts as a primary "absent" onset.
+      if (metric === "error_rate") {
+        const firstGap = series.findIndex((v, i) => i >= BASELINE_POINTS && !isNum(v));
+        const hadData = series.slice(0, BASELINE_POINTS).some(isNum);
+        if (firstGap > 0 && hadData && series.slice(firstGap).every((v) => !isNum(v))) {
+          list.push({ service: s, metric: "absent", index: firstGap, ts: tsAt(t, firstGap), band: 0, before: typical, after: NaN });
+        }
+      }
+    }
+    list.sort((a, b) => a.index - b.index);
+    onsets[s] = list;
+  }
+  const primaryOnset: Analysis["primaryOnset"] = {};
+  const firstOnset: Analysis["firstOnset"] = {};
+  for (const s of t.services) {
+    const l = onsets[s] ?? [];
+    primaryOnset[s] = l.find((o) => o.metric === "absent" || PRIMARY.includes(o.metric as MetricName)) ?? null;
+    firstOnset[s] = l[0] ?? null;
+  }
+  return { onsets, primaryOnset, firstOnset };
+}
+
+/** Earliest dependency (transitive) whose primary signals broke at or before this service's. */
+export function earlierDependency(a: Analysis, service: string, g?: CallGraph): SignalOnset | null {
+  const mine = a.primaryOnset[service];
+  if (!mine) return null;
+  let best: SignalOnset | null = null;
+  for (const d of downstreamOf(service, g)) {
+    const o = a.primaryOnset[d];
+    if (o && o.index <= mine.index && (!best || o.index < best.index)) best = o;
+  }
+  return best;
+}
+
+export function rankSuspects(t: Telemetry, a: Analysis): Suspect[] {
+  const alertCount: Record<string, number> = {};
+  for (const al of t.alerts) alertCount[al.service] = (alertCount[al.service] ?? 0) + 1;
+
+  const out: Suspect[] = [];
+  for (const s of t.services) {
+    const first = a.firstOnset[s];
+    if (!first) continue;
+    const primary = a.primaryOnset[s];
+    const dep = earlierDependency(a, s, graphOf(t));
+    let score = 1;
+    if (!primary) score *= 0.35; // resource-only noise (CPU, memory) without user-facing impact
+    if (dep) score *= 0.3;
+    const onsetIdx = (primary ?? first).index;
+    const hasChange = t.changes.some((c) => {
+      if (c.service !== s) return false;
+      const ci = indexAt(t, c.ts);
+      return ci <= onsetIdx && onsetIdx - ci <= 120; // within 30 min before onset
+    });
+    if (hasChange) score += 0.25;
+    score += Math.max(0, (t.points - onsetIdx) / t.points) * 0.1; // earlier is slightly better
+    out.push({
+      service: s,
+      onset: (primary ?? first).ts,
+      signals: (a.onsets[s] ?? []).map((o) => o.metric),
+      alerts: alertCount[s] ?? 0,
+      demoted_by: dep?.service,
+      score: +score.toFixed(3),
+      evidence_ids: [],
+    });
+  }
+  out.sort((x, y) => y.score - x.score || (x.onset ?? "").localeCompare(y.onset ?? ""));
+  return out;
+}
