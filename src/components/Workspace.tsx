@@ -1,0 +1,790 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AuditEntry, Verdict, Hypothesis } from "@/lib/types";
+import EvidencePanel from "./EvidencePanel";
+import Lanes from "./Lanes";
+import type { Lanes as LanesData } from "@/lib/lanes";
+import { IconFail, IconPass, IconUnknown, IconWarn } from "./Icons";
+
+interface ScenarioSummary {
+  id: string;
+  title: string;
+  window_start: string;
+  alerts: number;
+  services_alerting: number;
+  first_alert: { ts: string; name: string; service: string; severity: string } | null;
+  missing: { source: string; service?: string; reason: string }[];
+  provenance: string;
+  lanes?: LanesData;
+}
+interface Health {
+  gemini_configured: boolean;
+  model: string;
+  apply_mode: "live" | "simulated";
+}
+interface CaseState {
+  verdict?: Verdict;
+  error?: string;
+  diagnosis?: { decision: "confirm" | "correct" | "reject"; service?: string };
+  action?: { decision: "approve" | "block"; token?: string; result?: string; error?: string };
+  truth?: { service: string; cause_type: string; cause: string };
+}
+
+const CAUSE_LABEL: Record<string, string> = {
+  crash: "crash",
+  latency: "latency",
+  bad_config: "bad config",
+  bad_deploy: "bad deploy",
+  resource_exhaustion: "resource exhaustion",
+  other: "other",
+};
+const hhmm = (ts: string) => ts.slice(11, 16);
+
+async function post<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: `Server returned ${r.status}.` }));
+  if (!r.ok) throw new Error(j.error ?? `Server returned ${r.status}.`);
+  return j as T;
+}
+
+export default function Workspace() {
+  const [scenarios, setScenarios] = useState<ScenarioSummary[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [healthError, setHealthError] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [cases, setCases] = useState<Record<string, CaseState>>({});
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [simulate429, setSimulate429] = useState(false);
+  const [dropTraces, setDropTraces] = useState(false);
+  const [alertText, setAlertText] = useState("");
+  const [evidenceId, setEvidenceId] = useState<string | null>(null);
+  const [tab, setTab] = useState<"evidence" | "audit">("evidence");
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [audit, setAudit] = useState<AuditEntry[] | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    fetch("/api/scenarios")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Server returned ${r.status}`))))
+      .then((list: ScenarioSummary[]) => {
+        setScenarios(list);
+        setSelectedId((cur) => cur ?? list[0]?.id ?? null);
+      })
+      .catch((e) => setListError(e.message));
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then(setHealth)
+      .catch(() => setHealthError(true));
+  }, []);
+
+  const loadAudit = useCallback(() => {
+    setAuditError(null);
+    fetch("/api/audit")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Server returned ${r.status}`))))
+      .then((j) => setAudit(j.audit))
+      .catch((e) => setAuditError(e.message));
+  }, []);
+
+  const showTab = (t: "evidence" | "audit") => {
+    setTab(t);
+    if (t === "audit") loadAudit();
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPanelOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const scenario = scenarios?.find((s) => s.id === selectedId) ?? null;
+  const cs: CaseState = (selectedId && cases[selectedId]) || {};
+  const v = cs.verdict;
+  const patch = (id: string, p: Partial<CaseState>) => setCases((c) => ({ ...c, [id]: { ...c[id], ...p } }));
+
+  const run = async () => {
+    if (!scenario) return;
+    const id = scenario.id;
+    setLoadingId(id);
+    setElapsed(0);
+    const t0 = Date.now();
+    timer.current = setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 250);
+    setCases((c) => ({ ...c, [id]: {} }));
+    setEvidenceId(null);
+    try {
+      const verdict = await post<Verdict>("/api/investigate", {
+        scenario_id: id,
+        simulate: simulate429 ? "429" : undefined,
+        drop: dropTraces ? ["trace"] : [],
+        alert_text: alertText.trim() || undefined,
+      });
+      patch(id, { verdict, error: undefined });
+      const firstCited = verdict.claims.find((c) => c.verified)?.evidence_ids[0] ?? verdict.evidence[0]?.id ?? null;
+      setEvidenceId(firstCited);
+      setTab("evidence");
+      // Wide screens have room to dock the evidence beside the verdict.
+      if (typeof window !== "undefined" && window.matchMedia("(min-width: 1600px)").matches) setPanelOpen(!!firstCited);
+    } catch (e) {
+      patch(id, { error: (e as Error).message });
+    } finally {
+      if (timer.current) clearInterval(timer.current);
+      setLoadingId(null);
+    }
+  };
+
+  const openEvidence = (id: string) => {
+    setEvidenceId(id);
+    setTab("evidence");
+    setPanelOpen(true);
+  };
+
+  const decide = async (decision: "confirm" | "correct" | "reject", service?: string, note?: string) => {
+    if (!v || !selectedId) return;
+    setBusy(`d-${decision}`);
+    try {
+      await post("/api/decision", { investigation_id: v.investigation_id, scenario_id: selectedId, decision, corrected_service: service, note, top: v.top?.service });
+      patch(selectedId, { diagnosis: { decision, service } });
+      const t = await fetch(`/api/scenarios/${selectedId}`).then((r) => r.json());
+      patch(selectedId, { diagnosis: { decision, service }, truth: t.truth });
+      if (tab === "audit") loadAudit();
+    } catch (e) {
+      patch(selectedId, { error: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const gate = async (decision: "approve" | "block") => {
+    if (!v?.action || !selectedId) return;
+    setBusy(`a-${decision}`);
+    try {
+      const r = await post<{ token?: string }>("/api/action", { investigation_id: v.investigation_id, action: v.action, decision });
+      patch(selectedId, { action: { decision, token: r.token } });
+      if (tab === "audit") loadAudit();
+    } catch (e) {
+      patch(selectedId, { action: { decision, error: (e as Error).message } });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const apply = async () => {
+    if (!v?.action || !selectedId || !cs.action?.token) return;
+    setBusy("apply");
+    try {
+      const r = await post<{ output: string; simulated: boolean }>("/api/action/apply", { investigation_id: v.investigation_id, action: v.action, token: cs.action.token });
+      patch(selectedId, { action: { ...cs.action, result: r.output } });
+    } catch (e) {
+      patch(selectedId, { action: { ...cs.action, error: (e as Error).message } });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const loading = loadingId === selectedId && loadingId !== null;
+  const surviving = v?.hypotheses.filter((h) => h.status === "surviving") ?? [];
+  const ruledOut = v?.hypotheses.filter((h) => h.status === "ruled_out") ?? [];
+
+  const switchesOn = (simulate429 ? 1 : 0) + (dropTraces ? 1 : 0);
+  const aiText = health === null ? (healthError ? "AI status unknown" : "Checking AI") : health.gemini_configured ? `Gemini ${health.model}` : "AI off, rule-based only";
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="wordmark">
+          Kaval <span className="gloss">incident investigator</span>
+        </div>
+        <p className="status-line">
+          {health && !health.gemini_configured && <IconWarn />}
+          <span className="hide-sm">Replay of recorded incidents · </span>
+          <span>{aiText}</span>
+          <span className="hide-sm"> · Changes {health?.apply_mode === "live" ? "need approval" : "simulated"}</span>
+        </p>
+        <details className="menu">
+          <summary className="btn btn-quiet">Demo{switchesOn ? ` (${switchesOn} on)` : ""}</summary>
+          <div className="menu-pop">
+            <p className="t-label">Failure switches</p>
+            <label className="switch">
+              <input type="checkbox" checked={simulate429} onChange={(e) => setSimulate429(e.target.checked)} />
+              <span>
+                Simulate Gemini 429
+                <small>Shows retries, then the rule-based fallback.</small>
+              </span>
+            </label>
+            <label className="switch">
+              <input type="checkbox" checked={dropTraces} onChange={(e) => setDropTraces(e.target.checked)} />
+              <span>
+                Drop traces
+                <small>Shows how missing data lowers confidence.</small>
+              </span>
+            </label>
+          </div>
+        </details>
+        <button
+          className="btn btn-quiet"
+          onClick={() => {
+            showTab("audit");
+            setPanelOpen(true);
+          }}
+        >
+          Audit log
+        </button>
+      </header>
+
+      <div className={`frame${panelOpen ? " with-panel" : ""}`}>
+        {/* ---- incident list */}
+        <nav className="pane pane-left" aria-label="Incidents">
+          <div className="inbox-head">
+            <h2 className="t-label">Incidents</h2>
+            <span className="t-label">Alerts</span>
+          </div>
+          {listError && <p className="empty">Couldn&rsquo;t load incidents ({listError}). Check that the server is running, then reload.</p>}
+          {!scenarios && !listError && (
+            <div style={{ display: "grid", gap: 12, padding: 16 }} aria-label="Loading incidents">
+              <div className="skeleton" />
+              <div className="skeleton" />
+              <div className="skeleton" />
+            </div>
+          )}
+          {scenarios && !scenarios.length && <p className="empty">No incidents recorded. Add fixtures to src/fixtures and reload.</p>}
+          <ul className="inbox-list">
+            {scenarios?.map((s) => {
+              const c = cases[s.id];
+              return (
+                <li key={s.id}>
+                  <button className="inbox-item" aria-current={s.id === selectedId} onClick={() => setSelectedId(s.id)}>
+                    <span className="sid">{s.id}</span>
+                    <span className="title">{s.title}</span>
+                    <span className="count num" aria-label={`${s.alerts} alerts`}>
+                      {s.alerts}
+                    </span>
+                    {c?.verdict && (
+                      <span className="done">
+                        Checked: <span className="mono">{c.verdict.top?.service ?? "no cause survived"}</span>
+                        {c.diagnosis ? `, ${c.diagnosis.decision}ed` : ""}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="trust">CodeRed &rsquo;26 prototype. Incidents are replays; nothing here touches a real system.</p>
+        </nav>
+
+        {/* ---- the incident sheet */}
+        <main className="pane pane-main">
+          {!scenario ? (
+            <p className="empty">{scenarios ? "Pick an incident on the left." : ""}</p>
+          ) : (
+            <div className="case">
+              <header className="case-head">
+                <div className="case-title">
+                  <span className="t-label">
+                    Incident {scenario.id} · {scenario.window_start.slice(0, 10)}
+                  </span>
+                  <h1 className="t-display">{scenario.title}</h1>
+                  <p className="muted measure">
+                    {scenario.first_alert && (
+                      <>
+                        Paged by <span className="mono">{scenario.first_alert.name}</span> on <span className="mono">{scenario.first_alert.service}</span> at{" "}
+                        {scenario.first_alert.ts.slice(11, 19)} UTC.{" "}
+                      </>
+                    )}
+                    {scenario.alerts} alerts from {scenario.services_alerting} services.{" "}
+                    {scenario.missing.length ? `Missing data: ${scenario.missing.map((m) => m.source).join(", ")}.` : "No known missing data."}
+                  </p>
+                </div>
+                <div className="case-actions">
+                  <button className={`btn btn-lg${v ? "" : " btn-primary"}`} onClick={run} disabled={loadingId !== null}>
+                    {loading ? `Investigating… ${elapsed}s` : v ? "Run again" : `Investigate ${scenario.id}`}
+                  </button>
+                  <span className="muted t-small">Read-only. Nothing changes unless you approve it.</span>
+                </div>
+              </header>
+
+              {!v && !loading && (
+                <details className="paste">
+                  <summary>Add the alert text you were paged with (optional)</summary>
+                  <div className="field">
+                    <label htmlFor="alert-text" className="sr-only">
+                      Alert text
+                    </label>
+                    <textarea
+                      id="alert-text"
+                      rows={3}
+                      maxLength={400}
+                      value={alertText}
+                      onChange={(e) => setAlertText(e.target.value)}
+                      placeholder="e.g. [FIRING] HighErrorRate frontend 5xx > 5% for 2m"
+                    />
+                    <span className="muted t-small">Gemini reads it as the page that started this. Secrets are removed first.</span>
+                  </div>
+                </details>
+              )}
+
+              {cs.error && !loading && (
+                <div className="banner" role="alert">
+                  <IconWarn />
+                  <span>Investigation didn&rsquo;t finish: {cs.error} Try again, or turn off the demo switches.</span>
+                </div>
+              )}
+
+              {loading && (
+                <section className="working" aria-live="polite" aria-busy="true">
+                  <span className="t-label">Investigating, {elapsed}s</span>
+                  <p className="t-small measure">
+                    Ranking who broke first, asking Gemini for causes it could be proved wrong on, running read-only tests, then checking every citation. Usually 5 to 20
+                    seconds{simulate429 ? "; the 429 switch adds about 7 seconds of retries" : ""}.
+                  </p>
+                </section>
+              )}
+
+              {v && !loading && (
+                <>
+                  {v.mode === "fallback" && (
+                    <div className="banner" role="status">
+                      <IconWarn />
+                      <span>
+                        <b>AI unavailable, so this is the rule-based ranking.</b> {v.fallback_reason}
+                        {v.stats.retries ? ` Retried ${v.stats.retries} times with backoff.` : ""}
+                      </span>
+                    </div>
+                  )}
+                  {!!v.missing.length && (
+                    <div className="banner" role="status">
+                      <IconWarn />
+                      <span>
+                        <b>Missing data:</b> {v.missing.map((m) => `${m.source}${m.service ? ` for ${m.service}` : ""} (${m.reason})`).join("; ")}. Tests that needed it are marked
+                        inconclusive.
+                      </span>
+                    </div>
+                  )}
+
+                  {/* focal point */}
+                  <section className="verdict enter" aria-labelledby="verdict-h">
+                    <div className="verdict-top">
+                      <div className="verdict-cause">
+                        <span id="verdict-h" className="t-label">
+                          {v.top ? "Most likely cause, not yet confirmed" : "No cause survived testing"}
+                        </span>
+                        {v.top ? (
+                          <>
+                            <span className="svc">{v.top.service}</span>
+                            <span className="measure">
+                              <b>{CAUSE_LABEL[v.top.cause_type]}.</b> {v.top.summary}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="measure">Every hypothesis failed a test. Check the suspects and evidence below; the cause may be outside the services Kaval watches.</span>
+                        )}
+                      </div>
+                      <div className="gauge" aria-label={`Confidence ${Math.round(v.confidence * 100)} percent`}>
+                        <span className="t-label">Confidence</span>
+                        <span className="pct">{Math.round(v.confidence * 100)}%</span>
+                        <span className="bar">
+                          <span style={{ transform: `scaleX(${v.confidence})` }} />
+                        </span>
+                      </div>
+                    </div>
+
+                    <h3 className="t-label">Why, with proof</h3>
+                    <ul className="claims" aria-label="Claims and their evidence">
+                      {v.claims.map((c, i) => (
+                        <li key={i} className={`claim${c.verified ? "" : " unverified"}`}>
+                          <div>
+                            <p>{c.text}</p>
+                            {!c.verified && (
+                              <span className="flag">
+                                <b>Unverified.</b> {c.problem}
+                              </span>
+                            )}
+                          </div>
+                          <span className="tags">
+                            {c.evidence_ids.map((id) => {
+                              const exists = v.evidence.some((e) => e.id === id);
+                              return exists ? (
+                                <button key={id} className="tag" aria-pressed={evidenceId === id && panelOpen} onClick={() => openEvidence(id)} aria-label={`Open evidence ${id}`}>
+                                  {id}
+                                </button>
+                              ) : (
+                                <span key={id} className="tag missing" title="This ID is not in the ledger">
+                                  {id}?
+                                </span>
+                              );
+                            })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {!!(v.uncertainty.length || v.confidence_notes.length || v.similar?.length) && (
+                      <div className="verdict-notes">
+                        {!!(v.uncertainty.length || v.confidence_notes.length) && (
+                          <div className="uncertain">
+                            <h3 className="t-label">Still uncertain</h3>
+                            <ul>
+                              {v.uncertainty.map((u, i) => (
+                                <li key={`u${i}`}>{u}</li>
+                              ))}
+                              {v.confidence_notes.map((u, i) => (
+                                <li key={`n${i}`}>{u}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {!!v.similar?.length && (
+                          <div className="uncertain">
+                            <h3 className="t-label">Seen before</h3>
+                            <ul>
+                              {v.similar.map((p) => (
+                                <li key={p.investigation_id}>
+                                  <span className="mono">{p.service}</span> in {p.scenario_id ?? "a past incident"} on {p.at.slice(0, 10)}
+                                  {p.times && p.times > 1 ? ` (${p.times} times)` : ""}, {p.decision === "not reviewed" ? "not reviewed" : `${p.decision}ed by an engineer`}
+                                  {p.note ? `: ${p.note}` : "."}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+
+              {scenario.lanes && <Lanes data={scenario.lanes} answer={v && !loading ? v.top?.service : null} />}
+
+              {!v && !loading && (
+                <section aria-labelledby="how-h">
+                  <h2 id="how-h" className="t-label" style={{ marginBottom: 12 }}>
+                    What Investigate does
+                  </h2>
+                  <ol className="how">
+                    <li>
+                      <b>Ranks who broke first.</b> A service that failed after its dependency is a victim, not the cause.
+                    </li>
+                    <li>
+                      <b>Asks Gemini for causes</b>, each with a test that could prove it wrong.
+                    </li>
+                    <li>
+                      <b>Runs the tests</b> with read-only tools and strikes out suspects that fail.
+                    </li>
+                    <li>
+                      <b>Checks every claim</b> against the evidence it cites before you see it.
+                    </li>
+                  </ol>
+                </section>
+              )}
+
+              {v && !loading && (
+                <div className="case-cols">
+                  <div className="col-main">
+                    <section className="section" aria-labelledby="board-h">
+                      <div className="section-head">
+                        <h2 id="board-h" className="t-title">
+                          Suspects and the tests they faced
+                        </h2>
+                        <span className="muted t-small num">
+                          {surviving.length} survived · {ruledOut.length} ruled out
+                        </span>
+                      </div>
+                      <ol className="board">
+                        {[...surviving, ...ruledOut].map((h) => (
+                          <SuspectRow key={h.id} h={h} onOpen={openEvidence} selected={panelOpen ? evidenceId : null} />
+                        ))}
+                      </ol>
+                    </section>
+
+                    {v.mode === "gemini" && (
+                      <section className="section" aria-labelledby="agent-h">
+                        <div className="section-head">
+                          <h2 id="agent-h" className="t-title">
+                            Extra tests Gemini chose
+                          </h2>
+                          <span className="muted t-small num">{v.agent_steps.length} read-only tool calls</span>
+                        </div>
+                        {!v.agent_steps.length ? (
+                          <p className="muted t-small measure">None needed: the first round of tests already separated the suspects.</p>
+                        ) : (
+                          <ol className="board">
+                            {v.agent_steps.map((st, i) => (
+                              <li key={i} className="test agent-step">
+                                <span className="num muted">{i + 1}</span>
+                                <span>
+                                  <span className="fn">
+                                    {st.tool}({Object.values(st.args).join(", ")})
+                                  </span>
+                                  {st.finding}
+                                </span>
+                                <span className="tags">
+                                  {st.evidence_ids.slice(0, 2).map((id) => (
+                                    <button key={id} className="tag" aria-pressed={evidenceId === id && panelOpen} onClick={() => openEvidence(id)} aria-label={`Open evidence ${id}`}>
+                                      {id}
+                                    </button>
+                                  ))}
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </section>
+                    )}
+                  </div>
+
+                  <div className="col-side">
+                    <section className="gate" aria-labelledby="gate-h">
+                      <div className="section-head">
+                        <h2 id="gate-h" className="t-title">
+                          Proposed fix
+                        </h2>
+                        <span className="muted t-small">Needs your approval</span>
+                      </div>
+                      {!v.action ? (
+                        <p className="muted t-small measure">No safe runbook step for this cause. Kaval only proposes reversible steps on its allowlist.</p>
+                      ) : (
+                        <>
+                          <p className="t-small">
+                            <b>{v.action.title}.</b> Risk {v.action.risk}, reversible. Runs as a server-side dry run first.
+                          </p>
+                          <pre className="cmd">{v.action.command}</pre>
+                          <span className="t-label">What changes</span>
+                          <pre className="cmd diff" aria-label="Change preview">
+                            {v.action.diff.split("\n").map((l, i) => (
+                              <span key={i} className={l.startsWith("-") ? "del" : "add"}>
+                                {l}
+                              </span>
+                            ))}
+                          </pre>
+                          {!cs.action ? (
+                            <div className="row">
+                              <button className="btn btn-strong" onClick={() => gate("approve")} disabled={busy !== null} aria-busy={busy === "a-approve"}>
+                                {busy === "a-approve" ? "Approving…" : "Approve"}
+                              </button>
+                              <button className="btn" onClick={() => gate("block")} disabled={busy !== null} aria-busy={busy === "a-block"}>
+                                {busy === "a-block" ? "Blocking…" : "Block"}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="result" role="status">
+                              {cs.action.error ? (
+                                <div className="banner">
+                                  <IconWarn />
+                                  <span>{cs.action.error}</span>
+                                </div>
+                              ) : cs.action.decision === "block" ? (
+                                <p>
+                                  <b>Blocked.</b> Nothing will run. Recorded in the audit log.
+                                </p>
+                              ) : (
+                                <div style={{ display: "grid", gap: 12 }}>
+                                  <p>
+                                    <b>Approved</b> and recorded in the audit log.
+                                  </p>
+                                  {!cs.action.result ? (
+                                    <div className="row">
+                                      <button className="btn" onClick={apply} disabled={busy !== null} aria-busy={busy === "apply"}>
+                                        {busy === "apply" ? "Running…" : health?.apply_mode === "live" ? "Apply now" : "Run (simulated)"}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <pre className="cmd">{cs.action.result}</pre>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </section>
+
+                    <DecisionBar v={v} cs={cs} busy={busy} onDecide={decide} />
+
+                    <section className="stats" aria-label="Investigation cost and effort">
+                      <Stat label="Alerts in" value={`${v.stats.alerts_in}`} sub={`grouped into ${v.stats.incidents_out} incident`} />
+                      <Stat label="Gemini read" value={`${v.stats.evidence_items} items`} sub={`of ${v.stats.raw_items.toLocaleString("en-US")} raw`} />
+                      <Stat label="Citations valid" value={v.claims.length ? `${Math.round(v.stats.citation_validity * 100)}%` : "n/a"} sub={`${v.claims.length} claims`} />
+                      <Stat label="Tokens" value={(v.stats.prompt_tokens + v.stats.output_tokens).toLocaleString("en-US")} sub={`${v.stats.gemini_calls} calls, ${v.stats.retries} retries`} />
+                      <Stat label="Est. cost" value={`$${v.stats.est_cost_usd.toFixed(4)}`} sub={v.model ?? "no AI"} />
+                      <Stat label="Time" value={`${(v.stats.elapsed_ms / 1000).toFixed(1)}s`} sub="alert to verdict" />
+                    </section>
+                    {v.mode === "gemini" && <p className="muted t-small">Gemini answers can vary between runs; the eval reports the spread.</p>}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+
+        <button className={`scrim${panelOpen ? " open" : ""}`} aria-label="Close panel" tabIndex={-1} onClick={() => setPanelOpen(false)} />
+        <EvidencePanel
+          evidence={v?.evidence ?? []}
+          selected={evidenceId}
+          onSelect={setEvidenceId}
+          tab={tab}
+          onTab={showTab}
+          audit={audit}
+          auditError={auditError}
+          open={panelOpen}
+          onClose={() => setPanelOpen(false)}
+        />
+      </div>
+    </div>
+  );
+}
+
+
+function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div className="t-label">{label}</div>
+      <div className="v truncate">{value}</div>
+      <div className="muted truncate" style={{ fontSize: 12, lineHeight: "16px" }} title={sub}>
+        {sub}
+      </div>
+    </div>
+  );
+}
+
+function SuspectRow({ h, onOpen, selected }: { h: Hypothesis; onOpen: (id: string) => void; selected: string | null }) {
+  const out = h.status === "ruled_out";
+  return (
+    <li className={`suspect${out ? " out" : ""}`}>
+      <span className="hid">{h.id}</span>
+      <div style={{ minWidth: 0 }}>
+        <span className="name">
+          {h.service}
+          {out && <span className="strike" aria-hidden="true" />}
+        </span>
+        <p className="cause">
+          <span className="cause-text">
+            <b>{CAUSE_LABEL[h.cause_type]}</b> · {h.cause}
+          </span>
+          {typeof h.score === "number" && <span className="num muted"> · test score {h.score.toFixed(2)}</span>}
+        </p>
+        <ul className="tests">
+          {h.tests.map((t, i) => (
+            <li key={i} className="test">
+              {t.inconclusive ? <IconUnknown /> : t.passed ? <IconPass /> : <IconFail />}
+              <span>
+                <span className="sr-only">{t.inconclusive ? "Inconclusive: " : t.passed ? "Survived: " : "Failed: "}</span>
+                <span className="fn">
+                  {t.tool}({Object.values(t.args).join(", ")})
+                </span>
+                {t.finding}
+              </span>
+              <span className="tags">
+                {t.evidence_ids.slice(0, 2).map((id) => (
+                  <button key={id} className="tag" aria-pressed={selected === id} onClick={() => onOpen(id)} aria-label={`Open evidence ${id}`}>
+                    {id}
+                  </button>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <span className={`state ${out ? "out" : "survives"}`}>
+        {out ? "Ruled out" : "Survives"}
+      </span>
+    </li>
+  );
+}
+
+function DecisionBar({ v, cs, busy, onDecide }: { v: Verdict; cs: CaseState; busy: string | null; onDecide: (d: "confirm" | "correct" | "reject", s?: string, note?: string) => void }) {
+  const [correcting, setCorrecting] = useState(false);
+  const [svc, setSvc] = useState("");
+  const [note, setNote] = useState("");
+  const options = useMemo(() => (v.services ?? []).filter((s) => s !== v.top?.service), [v.services, v.top?.service]);
+
+  if (cs.diagnosis) {
+    const d = cs.diagnosis;
+    const yours = d.decision === "correct" ? d.service : d.decision === "confirm" ? v.top?.service : null;
+    return (
+      <section className="decide" aria-labelledby="dec-h">
+        <h2 id="dec-h" className="t-title">
+          Your diagnosis
+        </h2>
+        <p className="t-small">
+          {d.decision === "confirm" && (
+            <>
+              You <b>confirmed</b> {v.top?.service}.
+            </>
+          )}
+          {d.decision === "correct" && (
+            <>
+              You <b>corrected</b> the cause to {d.service}. Saved to history for similar incidents.
+            </>
+          )}
+          {d.decision === "reject" && (
+            <>
+              You <b>rejected</b> the diagnosis.
+            </>
+          )}
+        </p>
+        {cs.truth && (
+          <div className="reveal">
+            <span className="t-label">Known cause (replay only)</span>
+            <p>
+              <span className="mono">{cs.truth.service}</span>: {cs.truth.cause}.{" "}
+              {v.top?.service === cs.truth.service ? <b>Kaval&rsquo;s top cause matches.</b> : <b>Kaval&rsquo;s top cause does not match.</b>}
+              {yours ? (yours === cs.truth.service ? " Your answer matches." : " Your answer does not match.") : ""}
+            </p>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section className="decide" aria-labelledby="dec-h">
+      <h2 id="dec-h" className="t-title">
+        Your diagnosis
+      </h2>
+      <p className="muted t-small measure">Kaval&rsquo;s answer is a hypothesis until you decide. Your decision goes to the audit log.</p>
+      {!correcting ? (
+        <div className="row">
+          <button className="btn" onClick={() => onDecide("confirm")} disabled={busy !== null || !v.top} aria-busy={busy === "d-confirm"}>
+            Confirm {v.top?.service ?? ""}
+          </button>
+          <button className="btn" onClick={() => setCorrecting(true)} disabled={busy !== null}>
+            Correct…
+          </button>
+          <button className="btn" onClick={() => onDecide("reject")} disabled={busy !== null} aria-busy={busy === "d-reject"}>
+            Reject
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: "grid", gap: 12 }}>
+          <label className="t-small" style={{ display: "grid", gap: 4, maxWidth: 320 }}>
+            Service you believe is at fault
+            <select value={svc} onChange={(e) => setSvc(e.target.value)}>
+              <option value="">Choose a service</option>
+              {options.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label className="t-small" style={{ display: "grid", gap: 4 }}>
+            Why (optional)
+            <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+          </label>
+          <div className="row">
+            <button className="btn btn-strong" disabled={!svc || busy !== null} onClick={() => onDecide("correct", svc, note)} aria-busy={busy === "d-correct"}>
+              Save correction
+            </button>
+            <button className="btn btn-quiet" onClick={() => setCorrecting(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

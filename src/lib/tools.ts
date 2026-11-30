@@ -1,0 +1,120 @@
+// Read-only falsification tools. Gemini chooses which test to run for each hypothesis;
+// these functions run it against telemetry and report whether the hypothesis survived.
+// None of these can change anything.
+
+import type { FalsificationTest, TestResult, Telemetry, MetricName } from "./types";
+import type { Analysis } from "./analysis";
+import { earlierDependency, indexAt } from "./analysis";
+import { Ledger, addMetricEvidence, addLogEvidence, addEventEvidence, addChangeEvidence, hhmmss } from "./ledger";
+import { graphOf } from "./topology";
+
+export const TOOL_DOCS = {
+  onset_order:
+    "onset_order(service): FAILS if any dependency of `service` broke at or before it. Use to test whether a service is a victim of something downstream.",
+  metric_anomalous:
+    "metric_anomalous(service, metric): FAILS if `metric` (error_rate | p95_ms | restarts | cpu | mem_mb) never left its normal band for `service`.",
+  logs_match:
+    "logs_match(service, pattern): FAILS if no WARN/ERROR log line from `service` matches the case-insensitive `pattern` (plain words, | for OR).",
+  recent_change:
+    "recent_change(service): FAILS if `service` had no deploy, config or chaos change in the 30 minutes before its onset.",
+  k8s_event:
+    "k8s_event(service, reason): FAILS if no Kubernetes event with this reason (e.g. OOMKilled, BackOff, Failed, ScalingReplicaSet) exists for `service`.",
+} as const;
+
+const METRICS: MetricName[] = ["error_rate", "p95_ms", "restarts", "cpu", "mem_mb"];
+
+/** Event reasons Gemini may ask about. Anything else (e.g. a sentence) makes the test inconclusive, not failed. */
+export const K8S_REASONS = ["OOMKilled", "BackOff", "Failed", "ScalingReplicaSet", "Pulled", "Killing", "Unhealthy", "FailedScheduling", "ErrImagePull", "ImagePullBackOff", "Evicted"];
+export const PATTERN_HINT = "1 to 4 plain keywords from a log line, | for OR, e.g. timeout|refused. Not a sentence.";
+
+/** Which arguments each tool takes besides `service`. Extra keys from the model are dropped. */
+export const TOOL_ARGS: Record<string, string[]> = { onset_order: [], metric_anomalous: ["metric"], logs_match: ["pattern"], recent_change: [], k8s_event: ["reason"] };
+
+export function cleanArgs(tool: string, args: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = { service: String(args.service ?? "") };
+  for (const k of TOOL_ARGS[tool] ?? []) if (args[k] !== undefined && args[k] !== "") out[k] = String(args[k]);
+  return out;
+}
+
+function safePattern(p: string): RegExp | null {
+  const cleaned = p.slice(0, 120).replace(/[^\w\s|.:\-=/]/g, " ").trim();
+  if (!cleaned) return null;
+  try {
+    return new RegExp(cleaned.split("|").map((x) => x.trim().replace(/[.]/g, "\\.")).filter(Boolean).join("|"), "i");
+  } catch {
+    return null;
+  }
+}
+
+export function runTest(test: FalsificationTest, t: Telemetry, a: Analysis, l: Ledger): TestResult {
+  const service = String(test.args.service ?? "");
+  const base = { ...test, evidence_ids: [] as string[] };
+  if (!t.services.includes(service)) {
+    return { ...base, passed: true, inconclusive: true, finding: `Unknown service "${service}", test skipped.` };
+  }
+  const onset = a.primaryOnset[service] ?? a.firstOnset[service];
+
+  switch (test.tool) {
+    case "onset_order": {
+      if (!onset) {
+        return { ...base, passed: false, finding: `${service} shows no abnormal signal in the window, so it cannot be the first to break.` };
+      }
+      const dep = earlierDependency(a, service, graphOf(t));
+      if (!dep) {
+        const id = addMetricEvidence(l, t, onset);
+        return { ...base, passed: true, evidence_ids: [id], finding: `No dependency of ${service} broke before it (its onset ${hhmmss(onset.ts)}).` };
+      }
+      const ids = [addMetricEvidence(l, t, dep), addMetricEvidence(l, t, onset)];
+      return {
+        ...base,
+        passed: false,
+        evidence_ids: ids,
+        finding: `${dep.service}, a dependency of ${service}, broke first (${hhmmss(dep.ts)} vs ${hhmmss(onset.ts)}).`,
+      };
+    }
+    case "metric_anomalous": {
+      const metric = String(test.args.metric ?? "") as MetricName;
+      if (!METRICS.includes(metric)) return { ...base, passed: true, inconclusive: true, finding: `Unknown metric "${metric}".` };
+      const series = t.metrics[service]?.[metric];
+      if (!series?.length) {
+        return { ...base, passed: true, inconclusive: true, finding: `No ${metric} series for ${service}; cannot test.` };
+      }
+      const o = (a.onsets[service] ?? []).find((x) => x.metric === metric || (metric === "error_rate" && x.metric === "absent"));
+      if (!o) return { ...base, passed: false, finding: `${service} ${metric} stayed inside its normal band for the whole window.` };
+      return { ...base, passed: true, evidence_ids: [addMetricEvidence(l, t, o)], finding: `${service} ${metric} left its band at ${hhmmss(o.ts)}.` };
+    }
+    case "logs_match": {
+      if (t.missing.some((m) => m.source === "log" && (!m.service || m.service === service))) {
+        return { ...base, passed: true, inconclusive: true, finding: `Logs for ${service} are missing in this window; cannot test.` };
+      }
+      const re = safePattern(String(test.args.pattern ?? ""));
+      if (!re) return { ...base, passed: true, inconclusive: true, finding: "Pattern was empty after sanitising." };
+      if (re.source.split("|").some((alt) => alt.trim().split(/\s+/).length > 4)) {
+        return { ...base, passed: true, inconclusive: true, finding: "Pattern reads like a sentence, not log keywords; test skipped." };
+      }
+      const hits = t.logs.filter((x) => x.service === service && x.level !== "INFO" && re.test(x.msg));
+      if (!hits.length) return { ...base, passed: false, finding: `No WARN/ERROR line from ${service} matches /${re.source}/.` };
+      const ids = addLogEvidence(l, t, service, indexAt(t, hits[0].ts), 2);
+      return { ...base, passed: true, evidence_ids: ids, finding: `${hits.length} ${service} lines match /${re.source}/, first at ${hhmmss(hits[0].ts)}.` };
+    }
+    case "recent_change": {
+      const ref = onset ? onset.index : t.points - 1;
+      const ch = t.changes.filter((c) => c.service === service && indexAt(t, c.ts) <= ref && ref - indexAt(t, c.ts) <= 120);
+      if (!ch.length) return { ...base, passed: false, finding: `No change to ${service} in the 30 minutes before its onset.` };
+      const ids = addChangeEvidence(l, t, service);
+      return { ...base, passed: true, evidence_ids: ids, finding: `${ch[0].kind} change on ${service} at ${hhmmss(ch[0].ts)}: ${ch[0].detail}.` };
+    }
+    case "k8s_event": {
+      const given = String(test.args.reason ?? "").trim();
+      if (!/^[A-Za-z]{2,40}$/.test(given)) {
+        return { ...base, passed: true, inconclusive: true, finding: `"${given.slice(0, 60)}" is not a Kubernetes event reason; test skipped.` };
+      }
+      const reason = given.toLowerCase();
+      const ev = t.events.filter((e) => e.service === service && e.reason.toLowerCase() === reason);
+      if (!ev.length) return { ...base, passed: false, finding: `No ${test.args.reason} event for ${service}.` };
+      return { ...base, passed: true, evidence_ids: addEventEvidence(l, t, service), finding: `${ev.length} ${ev[0].reason} events for ${service}, first at ${hhmmss(ev[0].ts)}.` };
+    }
+    default:
+      return { ...base, passed: true, inconclusive: true, finding: `Unknown tool "${String(test.tool)}".` };
+  }
+}
