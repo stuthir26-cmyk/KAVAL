@@ -10,8 +10,11 @@ export async function POST(req: Request) {
   if (!b?.investigation_id || !action?.apply_command || !["approve", "block"].includes(b.decision)) {
     return Response.json({ error: "Need investigation_id, action and decision (approve or block)." }, { status: 400 });
   }
+  // Only the action Kaval itself proposed for a known investigation can be approved.
   const stored = getInvestigation(b.investigation_id);
-  if (stored?.action && stored.action.apply_command !== action.apply_command) {
+  if (!stored) return Response.json({ error: "Investigation not found on this server (it may have restarted). Run the investigation again." }, { status: 404 });
+  if (!stored.action) return Response.json({ error: "This investigation has no proposed action to approve." }, { status: 409 });
+  if (stored.action.id !== action.id || stored.action.apply_command !== action.apply_command) {
     return Response.json({ error: "Action does not match the one Kaval proposed for this investigation." }, { status: 409 });
   }
   const actor = String(b.actor ?? "on-call engineer").slice(0, 60);
