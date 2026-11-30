@@ -5,7 +5,7 @@
 import type { FalsificationTest, TestResult, Telemetry, MetricName } from "./types";
 import type { Analysis } from "./analysis";
 import { earlierDependency, indexAt } from "./analysis";
-import { Ledger, addMetricEvidence, addLogEvidence, addEventEvidence, addChangeEvidence, hhmmss } from "./ledger";
+import { Ledger, addMetricEvidence, addLogEvidence, addEventEvidence, addChangeEvidence, addTraceEvidence, hhmmss } from "./ledger";
 import { graphOf } from "./topology";
 
 export const TOOL_DOCS = {
@@ -19,6 +19,8 @@ export const TOOL_DOCS = {
     "recent_change(service): FAILS if `service` had no deploy, config or chaos change in the 30 minutes before its onset.",
   k8s_event:
     "k8s_event(service, reason): FAILS if no Kubernetes event with this reason (e.g. OOMKilled, BackOff, Failed, ScalingReplicaSet) exists for `service`.",
+  get_trace:
+    "get_trace(service): FAILS if traces show only normal spans for `service`, or if a downstream child span in the same trace already failed or accounted for >=70% of the duration (meaning `service` is a victim). Inconclusive if traces are missing or the service has no post-onset spans.",
 } as const;
 
 const METRICS: MetricName[] = ["error_rate", "p95_ms", "restarts", "cpu", "mem_mb"];
@@ -28,7 +30,7 @@ export const K8S_REASONS = ["OOMKilled", "BackOff", "Failed", "ScalingReplicaSet
 export const PATTERN_HINT = "1 to 4 plain keywords from a log line, | for OR, e.g. timeout|refused. Not a sentence.";
 
 /** Which arguments each tool takes besides `service`. Extra keys from the model are dropped. */
-export const TOOL_ARGS: Record<string, string[]> = { onset_order: [], metric_anomalous: ["metric"], logs_match: ["pattern"], recent_change: [], k8s_event: ["reason"] };
+export const TOOL_ARGS: Record<string, string[]> = { onset_order: [], metric_anomalous: ["metric"], logs_match: ["pattern"], recent_change: [], k8s_event: ["reason"], get_trace: [] };
 
 export function cleanArgs(tool: string, args: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = { service: String(args.service ?? "") };
@@ -113,6 +115,72 @@ export function runTest(test: FalsificationTest, t: Telemetry, a: Analysis, l: L
       const ev = t.events.filter((e) => e.service === service && e.reason.toLowerCase() === reason);
       if (!ev.length) return { ...base, passed: false, finding: `No ${test.args.reason} event for ${service}.` };
       return { ...base, passed: true, evidence_ids: addEventEvidence(l, t, service), finding: `${ev.length} ${ev[0].reason} events for ${service}, first at ${hhmmss(ev[0].ts)}.` };
+    }
+    case "get_trace": {
+      if (t.missing.some((m) => m.source === "trace" && (!m.service || m.service === service)) || !t.spans.length) {
+        return { ...base, passed: true, inconclusive: true, finding: `Traces for ${service} are missing in this window; cannot test.` };
+      }
+      const sinceIdx = Math.max(0, (onset?.index ?? 0) - 4);
+      const postSpans = t.spans.filter((s) => s.service === service && indexAt(t, s.ts) >= sinceIdx);
+      if (!postSpans.length) {
+        return { ...base, passed: true, inconclusive: true, finding: `No post-onset trace spans recorded for ${service}; pod may be absent or untraced.` };
+      }
+      const errored = postSpans.find((s) => s.status === "ERROR");
+      const pick = errored ?? [...postSpans].sort((x, y) => y.duration_ms - x.duration_ms)[0];
+      const trace = t.spans.filter((s) => s.trace_id === pick.trace_id);
+      const children = trace.filter((s) => s.parent === pick.span_id && s.service !== service);
+      const evId = addTraceEvidence(l, t, service, sinceIdx) ?? addTraceEvidence(l, t, service, 0);
+      const evidence_ids = evId ? [evId] : [];
+
+      if (pick.status === "ERROR") {
+        const errChild = children.find((c) => c.status === "ERROR");
+        if (errChild) {
+          const childEv = addTraceEvidence(l, t, errChild.service, sinceIdx) ?? addTraceEvidence(l, t, errChild.service, 0);
+          if (childEv && !evidence_ids.includes(childEv)) evidence_ids.push(childEv);
+          return {
+            ...base,
+            passed: false,
+            evidence_ids,
+            finding: `Trace ${pick.trace_id.slice(0, 8)} shows ${service} (${pick.op}, ${pick.duration_ms} ms) errored, but child span ${errChild.service} (${errChild.op}) also returned ERROR.`,
+          };
+        }
+        return {
+          ...base,
+          passed: true,
+          evidence_ids,
+          finding: `Trace ${pick.trace_id.slice(0, 8)} shows ${service} (${pick.op}, ${pick.duration_ms} ms) returned ERROR with no failing downstream child span.`,
+        };
+      }
+
+      const preSpans = t.spans.filter((s) => s.service === service && indexAt(t, s.ts) < sinceIdx);
+      const baselineMax = preSpans.length ? Math.max(...preSpans.map((s) => s.duration_ms)) : 0;
+      const isSlow = preSpans.length ? pick.duration_ms > Math.max(baselineMax * 2, baselineMax + 50) : pick.duration_ms >= 200;
+      if (!isSlow) {
+        return {
+          ...base,
+          passed: false,
+          evidence_ids,
+          finding: `Traces for ${service} show only normal OK spans (slowest ${pick.op}: ${pick.duration_ms} ms).`,
+        };
+      }
+      const slowChild = [...children].sort((x, y) => y.duration_ms - x.duration_ms)[0];
+      if (slowChild && slowChild.duration_ms >= pick.duration_ms * 0.7) {
+        const childEv = addTraceEvidence(l, t, slowChild.service, sinceIdx) ?? addTraceEvidence(l, t, slowChild.service, 0);
+        if (childEv && !evidence_ids.includes(childEv)) evidence_ids.push(childEv);
+        const pct = Math.round((slowChild.duration_ms / Math.max(1, pick.duration_ms)) * 100);
+        return {
+          ...base,
+          passed: false,
+          evidence_ids,
+          finding: `Trace ${pick.trace_id.slice(0, 8)} shows ${service} took ${pick.duration_ms} ms, but downstream ${slowChild.service} (${slowChild.duration_ms} ms) accounted for ${pct}% of it.`,
+        };
+      }
+      return {
+        ...base,
+        passed: true,
+        evidence_ids,
+        finding: `Trace ${pick.trace_id.slice(0, 8)} shows ${service} (${pick.op}) took ${pick.duration_ms} ms on its own (baseline <= ${baselineMax || "n/a"} ms, no slower child).`,
+      };
     }
     default:
       return { ...base, passed: true, inconclusive: true, finding: `Unknown tool "${String(test.tool)}".` };
