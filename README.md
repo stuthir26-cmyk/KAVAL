@@ -1,0 +1,95 @@
+# Kaval
+
+**Find the cause. Show the evidence.** Kaval is an incident investigator for on-call SREs. It works the way a careful senior engineer does: it lists the suspect services, tries to prove each one innocent, and shows only the cause that survives. Every claim links back to a raw log line, metric window, trace span, Kubernetes event or change record. Nothing changes in the system until an engineer approves it.
+
+Built for CodeRed '26, NTT DATA (Niveus) Track, PS 02: AI Incident Investigation for Cloud-Native Systems.
+
+> Prototype. Not autonomous and not production-ready. The demo runs on replay fixtures, labelled on screen.
+
+## Who it is for
+
+One user: the on-call SRE at a mid-size company running 30 to 80 microservices on Kubernetes. One bottleneck: the first 15 to 45 minutes of an incident, spent working out which service actually broke while an alert storm points everywhere. One outcome we measure: top-1 root-cause accuracy and time to diagnosis, compared with named baselines.
+
+## How it works
+
+```
+alert ─► collect 15-min window ─► who-broke-first ranking (code) ─► evidence ledger E-01…
+      ─► Gemini: 3–5 hypotheses, each with a falsification test
+      ─► read-only tools run the tests (code) ─► failed hypotheses struck out
+      ─► Gemini: verdict + claims citing ledger IDs
+      ─► citation lock (code) checks every ID, service and timestamp
+      ─► confidence with explicit penalties ─► one proposed dry-run action
+      ─► engineer: confirm / correct / reject, approve / block ─► audit log
+```
+
+1. **Who-broke-first ranking** (`src/lib/analysis.ts`, no AI). It learns a normal band per signal from the first 6 minutes, finds when each service left it, and demotes any service whose dependency broke first. Gemini then reads under 1% of the raw telemetry items (0.36% across the 14 scenarios) instead of all of them.
+2. **Hypothesis tournament** (`src/lib/investigate.ts`, Gemini). Gemini proposes competing causes. Each one must name a test that would *fail* if it is wrong. Kaval also adds an `onset_order` test to every hypothesis, so a victim service gets struck out.
+3. **Evidence ledger and citation lock** (`src/lib/ledger.ts`, `src/lib/validate.ts`). Gemini can cite only ledger IDs. Plain code rejects any claim that cites a missing ID, names a service no cited item is about, or states a time outside the cited window. Rejected claims show greyed out as "unverified", and the citation validity percentage is reported.
+4. **Gated action** (`src/lib/actions.ts`). Kaval proposes one runbook step as `kubectl … --dry-run=server`. Approval returns a signed token, and the apply endpoint refuses anything without one. An allowlist blocks dangerous commands even after approval. By default "apply" is a labelled simulation. A real apply happens only on your own machine with `KAVAL_ALLOW_APPLY=true`.
+
+## Where Gemini is used, and which model
+
+| Feature | Model | File |
+|---|---|---|
+| Hypotheses + falsification tests | `GEMINI_MODEL` (default `gemini-3.5-flash`) | `src/lib/investigate.ts` |
+| Verdict + cited claims + uncertainty | same | `src/lib/investigate.ts` |
+| Baseline B1 (raw-log prompt) | same | `src/lib/baselines.ts` |
+
+We call Gemini through the Gemini API with the official `@google/genai` SDK and JSON-schema structured output. Check current model names and free-tier limits in Google AI Studio, and set `GEMINI_MODEL` to match.
+
+**Failure handling.** On 429, 408, 5xx or timeout, Kaval retries 3 times with exponential backoff and jitter. After that it falls back to the rule-based ranking with a clear banner, and confidence is capped at 50%. A missing key fails fast. The UI has switches to simulate a 429 and to drop traces or logs, so judges can watch both paths.
+
+**Missing data.** A missing source is listed in the verdict, each one cuts confidence by 20%, and a test that needs it is marked inconclusive instead of ruling a hypothesis out.
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env.local      # add GEMINI_API_KEY
+npm run dev                     # http://localhost:3000
+```
+
+It works without a key too: you get the rule-based fallback, clearly labelled.
+
+**Team:** each person creates their own free Gemini key in Google AI Studio and puts it in their own `.env.local`. Don't share keys or commit them. Progress and next steps are in [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## Evaluation
+
+```bash
+npm run eval                    # Kaval (Gemini) vs B1 raw-log prompt vs B2 most-alerts
+npm run eval -- --no-gemini     # no key needed: rule-based Kaval vs B2
+npm run eval -- --only S07,D1
+```
+
+This writes `eval/results.csv`, `eval/results.md` and `eval/results.json`, with every scenario including misses. It reports top-1, top-3, cause type, citation validity, tokens, estimated cost, time, fallbacks, unsafe commands blocked, and whether apply without approval is refused.
+
+**Baselines and their limits**
+- **B1 raw-log prompt:** paste alerts and logs into Gemini and ask for the cause. It has no call graph or onset order and no citations, its context grows with log volume, and it tends to blame the loudest service.
+- **B2 most alerts:** the service with the most alert firings is the cause. It fails on cascades and decoys, where callers or a noisy neighbour alert more than the broken service.
+- **B3 human:** time taken by practitioners using only Grafana. We run this live with survey volunteers. It is not in the script.
+
+## Scenarios and data provenance
+
+See [docs/scenarios.md](docs/scenarios.md). There are 12 faults across 4 types (crash, latency, bad config or deploy, resource exhaustion) plus 2 decoys, and 2 scenarios have a missing data source. The current fixtures are **synthetic**, generated by `scripts/gen-fixtures.ts` from a model of Online Boutique. `scripts/inject.sh` reproduces each fault on your own kind cluster, and `scripts/record-fixture.ts` records a real window in the same format.
+
+## Limitations and known failures
+
+- Synthetic cascades are cleaner than real ones, so the rule-based ranking scores very high on them. That number says little about real clusters. Judge Kaval on recorded fixtures, and on what it adds over the ranking: cause type, falsification and checkable claims.
+- `scripts/record-fixture.ts` and the live apply path have not yet been run against a cluster in this build.
+- The audit log and history are files under `.kaval/` locally. On Vercel they live in temporary `/tmp` per instance. A real deployment needs a database.
+- The cost column is an estimate from the per-token prices you set.
+- Free-tier Gemini requests may be used by Google, so only synthetic or team-generated telemetry should be sent. Kaval redacts keys, tokens, emails and card numbers first (`src/lib/redact.ts`).
+
+## Safety
+
+- Keys stay server-side in `.env.local` or Vercel env vars. They are never sent to the browser and never committed.
+- All investigation tools are read-only. The single write path needs approval and a token, and passes an allowlist.
+- Every confirm, correct, reject, approve, block and refused apply is written to the audit log.
+
+## Deploy to Vercel
+
+Import the repo in Vercel. Set `GEMINI_API_KEY`, `GEMINI_MODEL` and `KAVAL_SECRET` (a long random string) as environment variables, then deploy. Apply stays simulated on Vercel.
+
+## Our contribution
+
+Everything in `src/` and `scripts/` is our own. We use Online Boutique (Apache-2.0) only as the target app model, and Chaos Mesh manifests for fault injection.
