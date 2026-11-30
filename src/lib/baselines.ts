@@ -1,0 +1,61 @@
+// Named baselines, run on the same telemetry as Kaval.
+// B1 "raw-log prompt": paste the logs and alerts into Gemini and ask for the cause.
+//    Limitation: no call graph or onset order, no citations, context grows with log volume,
+//    and it tends to blame the loudest service.
+// B2 "most alerts": the service with the most alert firings is the cause.
+//    Limitation: fails on cascades, where callers of the broken service alert more.
+
+import type { Telemetry } from "./types";
+import { generateJson, newUsage, costUsd, type Usage } from "./gemini";
+import { redact } from "./redact";
+
+export interface BaselineResult {
+  name: "B1" | "B2";
+  ranked: string[];
+  ok: boolean;
+  error?: string;
+  prompt_tokens: number;
+  output_tokens: number;
+  est_cost_usd: number;
+  elapsed_ms: number;
+  truncated?: boolean;
+}
+
+export function baselineMostAlerts(t: Telemetry): BaselineResult {
+  const start = Date.now();
+  const c: Record<string, number> = {};
+  for (const a of t.alerts) c[a.service] = (c[a.service] ?? 0) + 1;
+  const ranked = Object.entries(c)
+    .sort((a, b) => b[1] - a[1])
+    .map(([s]) => s);
+  return { name: "B2", ranked, ok: true, prompt_tokens: 0, output_tokens: 0, est_cost_usd: 0, elapsed_ms: Date.now() - start };
+}
+
+const MAX_CHARS = Number(process.env.B1_MAX_CHARS ?? 60000); // keep inside free-tier request limits
+
+export async function baselineRawLogPrompt(t: Telemetry): Promise<BaselineResult> {
+  const start = Date.now();
+  const usage: Usage = newUsage();
+  const body =
+    "ALERTS:\n" +
+    t.alerts.map((a) => `${a.ts} ${a.severity} ${a.name} ${a.service}`).join("\n") +
+    "\n\nLOGS:\n" +
+    t.logs.map((l) => `${l.ts} ${l.service} ${l.level} ${redact(l.msg)}`).join("\n");
+  const truncated = body.length > MAX_CHARS;
+  const prompt = `${truncated ? body.slice(-MAX_CHARS) : body}\n\nWhich service is the root cause of this incident? Rank the 3 most likely services.`;
+  try {
+    const res = await generateJson<{ ranked: string[] }>({
+      system: "You are an SRE assistant.",
+      prompt,
+      schema: {
+        type: "object",
+        properties: { ranked: { type: "array", items: { type: "string", enum: [...t.services] }, minItems: 1, maxItems: 3 } },
+        required: ["ranked"],
+      },
+      usage,
+    });
+    return { name: "B1", ranked: res.ranked, ok: true, truncated, prompt_tokens: usage.prompt_tokens, output_tokens: usage.output_tokens, est_cost_usd: costUsd(usage), elapsed_ms: Date.now() - start };
+  } catch (e) {
+    return { name: "B1", ranked: [], ok: false, error: (e as Error).message, truncated, prompt_tokens: usage.prompt_tokens, output_tokens: usage.output_tokens, est_cost_usd: costUsd(usage), elapsed_ms: Date.now() - start };
+  }
+}

@@ -1,0 +1,121 @@
+// Gemini client with bounded retries, a hard timeout and a clear failure state.
+// The API key is read server-side only (GEMINI_API_KEY). It never reaches the browser.
+
+import { GoogleGenAI, ApiError, type Content, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
+
+export const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
+const PRICE_IN = Number(process.env.GEMINI_PRICE_IN_PER_M ?? 1.5); // USD per 1M input tokens, Gemini 3.5 Flash (estimate)
+const PRICE_OUT = Number(process.env.GEMINI_PRICE_OUT_PER_M ?? 9);
+const MAX_RETRIES = 3;
+const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS ?? 30000);
+
+export class GeminiUnavailable extends Error {
+  constructor(
+    message: string,
+    public status?: number,
+    public retries = 0,
+  ) {
+    super(message);
+  }
+}
+
+export interface Usage {
+  prompt_tokens: number;
+  output_tokens: number;
+  calls: number;
+  retries: number;
+}
+export const newUsage = (): Usage => ({ prompt_tokens: 0, output_tokens: 0, calls: 0, retries: 0 });
+export const costUsd = (u: Usage) => +((u.prompt_tokens * PRICE_IN + u.output_tokens * PRICE_OUT) / 1e6).toFixed(5);
+
+export function geminiConfigured(): boolean {
+  return Boolean(process.env.GEMINI_API_KEY);
+}
+
+let client: GoogleGenAI | null = null;
+function getClient() {
+  if (!process.env.GEMINI_API_KEY) throw new GeminiUnavailable("GEMINI_API_KEY is not set on the server.");
+  client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  return client;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export interface CallOptions {
+  usage: Usage;
+  /** Demo switch: force a failure to show the fallback path. */
+  simulate?: "429" | "timeout";
+  model?: string;
+}
+
+/** One generateContent call with timeout, retries with backoff, and usage accounting. */
+export async function generate(contents: Content[] | string, config: GenerateContentConfig, o: CallOptions): Promise<GenerateContentResponse> {
+  const model = o.model ?? DEFAULT_MODEL;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    if (attempt > 0) {
+      o.usage.retries++;
+      await sleep(Math.min(8000, 1000 * 2 ** (attempt - 1)) + Math.random() * 300);
+    }
+    try {
+      if (o.simulate === "429") throw new ApiError({ message: "Simulated 429 RESOURCE_EXHAUSTED (demo switch)", status: 429 });
+      if (o.simulate === "timeout") throw new GeminiUnavailable("Simulated timeout (demo switch)", 504);
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
+      try {
+        const res = await getClient().models.generateContent({ model, contents, config: { temperature: 0.2, ...config, abortSignal: ac.signal } });
+        o.usage.calls++;
+        o.usage.prompt_tokens += res.usageMetadata?.promptTokenCount ?? 0;
+        o.usage.output_tokens += (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
+        return res;
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      lastErr = err;
+      const status = statusOf(err);
+      if (err instanceof GeminiUnavailable && !err.status && !process.env.GEMINI_API_KEY) break; // no key: don't retry
+      if (status === 400 || status === 401 || status === 403 || status === 404) break; // config problems: retrying won't help
+    }
+  }
+  const status = statusOf(lastErr);
+  const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+  throw new GeminiUnavailable(describe(status, msg, o.model ?? DEFAULT_MODEL), status, o.usage.retries);
+}
+
+export interface JsonCallOptions extends CallOptions {
+  system: string;
+  prompt: string;
+  schema: object;
+}
+
+/** Structured JSON output; a malformed reply counts as a failed attempt and is retried once. */
+export async function generateJson<T>(o: JsonCallOptions): Promise<T> {
+  for (let i = 0; i < 2; i++) {
+    const res = await generate(o.prompt, { systemInstruction: o.system, responseMimeType: "application/json", responseJsonSchema: o.schema }, o);
+    const text = res.text;
+    if (text) {
+      try {
+        return JSON.parse(text) as T;
+      } catch {
+        /* retry once */
+      }
+    }
+    o.usage.retries++;
+  }
+  throw new GeminiUnavailable("Gemini returned malformed JSON twice.");
+}
+
+function statusOf(err: unknown): number | undefined {
+  if (err instanceof ApiError) return err.status;
+  if (err instanceof GeminiUnavailable) return err.status;
+  return undefined;
+}
+
+function describe(status: number | undefined, msg: string, model: string): string {
+  if (status === 429) return "Gemini rate limit or quota reached (HTTP 429) after retries.";
+  if (status === 401 || status === 403) return "Gemini rejected the API key (check GEMINI_API_KEY).";
+  if (status === 404) return `Gemini model "${model}" not found (set GEMINI_MODEL).`;
+  if (status && status >= 500) return `Gemini service error (HTTP ${status}) after retries.`;
+  return `Gemini call failed: ${msg.slice(0, 160)}`;
+}
