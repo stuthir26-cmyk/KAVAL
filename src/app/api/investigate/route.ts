@@ -1,5 +1,7 @@
 import { SCENARIOS } from "@/fixtures";
 import { investigate } from "@/lib/investigate";
+import { matchAlertToScenario } from "@/lib/match-alert";
+import { collectLiveTelemetry, liveSourceConfigured } from "@/lib/sources/live";
 import { saveInvestigation, pastIncidents } from "@/lib/store";
 import type { Telemetry } from "@/lib/types";
 
@@ -8,6 +10,8 @@ export const maxDuration = 60;
 interface Body {
   scenario_id?: string;
   telemetry?: Telemetry;
+  live?: boolean;
+  stack?: "boutique" | "otel";
   alert_text?: string;
   simulate?: "429" | "timeout";
   drop?: ("trace" | "log")[];
@@ -21,24 +25,48 @@ export async function POST(req: Request) {
     return Response.json({ error: "Request body must be JSON." }, { status: 400 });
   }
   let telemetry: Telemetry | undefined;
-  if (body.scenario_id) {
-    telemetry = SCENARIOS.find((s) => s.id === body.scenario_id)?.telemetry;
-    if (!telemetry) return Response.json({ error: `Unknown scenario ${body.scenario_id}.` }, { status: 404 });
+  let scenarioId = body.scenario_id;
+  let alertText = typeof body.alert_text === "string" ? body.alert_text.slice(0, 1200) : undefined;
+  let matchedReason: string | undefined;
+
+  if (body.live) {
+    if (!liveSourceConfigured()) {
+      return Response.json(
+        { error: "LiveSource is not configured. Set PROM_URL, LOKI_URL, OPENSEARCH_URL, or JAEGER_URL." },
+        { status: 400 },
+      );
+    }
+    telemetry = await collectLiveTelemetry({ stack: body.stack === "otel" ? "otel" : "boutique" });
+  } else if (scenarioId) {
+    telemetry = SCENARIOS.find((s) => s.id === scenarioId)?.telemetry;
+    if (!telemetry) return Response.json({ error: `Unknown scenario ${scenarioId}.` }, { status: 404 });
   } else if (body.telemetry) {
     const t = body.telemetry;
     if (!t.start || !t.metrics || !Array.isArray(t.logs) || !Array.isArray(t.alerts)) {
       return Response.json({ error: "Telemetry is missing start, metrics, logs or alerts." }, { status: 400 });
     }
     telemetry = { ...t, spans: t.spans ?? [], events: t.events ?? [], changes: t.changes ?? [], missing: t.missing ?? [] };
+  } else if (alertText && alertText.trim()) {
+    const match = matchAlertToScenario(alertText, SCENARIOS);
+    if (!match) {
+      return Response.json(
+        { error: "Could not match that alert text to a scenario. Mention a service name, symptom, or scenario ID." },
+        { status: 400 },
+      );
+    }
+    scenarioId = match.scenario.id;
+    telemetry = match.scenario.telemetry;
+    alertText = match.alert_summary;
+    matchedReason = match.reason;
   } else {
-    return Response.json({ error: "Send a scenario_id or a telemetry window." }, { status: 400 });
+    return Response.json({ error: "Send a scenario_id, alert_text, telemetry window, or live: true." }, { status: 400 });
   }
   const simulate = body.simulate === "429" || body.simulate === "timeout" ? body.simulate : undefined;
   const drop = (body.drop ?? []).filter((d) => d === "trace" || d === "log");
   try {
-    const v = await investigate(structuredClone(telemetry), { scenarioId: body.scenario_id, alertText: typeof body.alert_text === "string" ? body.alert_text.slice(0, 400) : undefined, simulate, dropSources: drop, history: pastIncidents() });
+    const v = await investigate(structuredClone(telemetry), { scenarioId, alertText: alertText?.slice(0, 400), simulate, dropSources: drop, history: pastIncidents() });
     saveInvestigation(v);
-    return Response.json(v);
+    return Response.json(matchedReason ? { ...v, matched_reason: matchedReason } : v);
   } catch (e) {
     return Response.json({ error: `Investigation failed: ${(e as Error).message}` }, { status: 500 });
   }
