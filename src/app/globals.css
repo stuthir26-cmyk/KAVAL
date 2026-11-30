@@ -1341,3 +1341,35 @@ textarea {
   gap: var(--s2);
   width: 100%;
 }
+.dataset-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--s2);
+  height: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.inbox-paste {
+  padding: 0 var(--s4) var(--s3);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 20px;
+}
+.inbox-paste summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.inbox-paste summary:hover {
+  color: var(--ink);
+}

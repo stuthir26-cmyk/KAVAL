@@ -1,0 +1,56 @@
+{
+  "services": [
+    "frontend-proxy",
+    "frontend",
+    "checkout",
+    "cart",
+    "valkey-cart",
+    "product-catalog",
+    "currency",
+    "payment",
+    "shipping",
+    "quote",
+    "email",
+    "recommendation",
+    "ad",
+    "image-provider",
+    "kafka",
+    "accounting",
+    "fraud-detection"
+  ],
+  "topology": {
+    "frontend-proxy": ["frontend", "image-provider"],
+    "frontend": [
+      "product-catalog",
+      "currency",
+      "cart",
+      "recommendation",
+      "shipping",
+      "checkout",
+      "ad"
+    ],
+    "checkout": [
+      "product-catalog",
+      "currency",
+      "cart",
+      "shipping",
+      "email",
+      "payment",
+      "kafka"
+    ],
+    "cart": ["valkey-cart"],
+    "recommendation": ["product-catalog"],
+    "shipping": ["quote"],
+    "accounting": ["kafka"],
+    "fraud-detection": ["kafka"],
+    "valkey-cart": [],
+    "product-catalog": [],
+    "currency": [],
+    "payment": [],
+    "quote": [],
+    "email": [],
+    "ad": [],
+    "image-provider": [],
+    "kafka": []
+  }
+}

@@ -4,10 +4,10 @@
 import { GoogleGenAI, ApiError, type Content, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
 
 export const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
-const PRICE_IN = Number(process.env.GEMINI_PRICE_IN_PER_M ?? 1.5); // USD per 1M input tokens, Gemini 3.5 Flash (estimate)
-const PRICE_OUT = Number(process.env.GEMINI_PRICE_OUT_PER_M ?? 9);
+export function getDefaultModel(): string {
+  return process.env.GEMINI_MODEL || "gemini-3.5-flash";
+}
 const MAX_RETRIES = 3;
-const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS ?? 30000);
 
 export class GeminiUnavailable extends Error {
   constructor(
@@ -26,7 +26,11 @@ export interface Usage {
   retries: number;
 }
 export const newUsage = (): Usage => ({ prompt_tokens: 0, output_tokens: 0, calls: 0, retries: 0 });
-export const costUsd = (u: Usage) => +((u.prompt_tokens * PRICE_IN + u.output_tokens * PRICE_OUT) / 1e6).toFixed(5);
+export const costUsd = (u: Usage) => {
+  const priceIn = Number(process.env.GEMINI_PRICE_IN_PER_M ?? 1.5); // USD per 1M input tokens (estimate)
+  const priceOut = Number(process.env.GEMINI_PRICE_OUT_PER_M ?? 9);
+  return +((u.prompt_tokens * priceIn + u.output_tokens * priceOut) / 1e6).toFixed(5);
+};
 
 export function geminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
@@ -50,7 +54,8 @@ export interface CallOptions {
 
 /** One generateContent call with timeout, retries with backoff, and usage accounting. */
 export async function generate(contents: Content[] | string, config: GenerateContentConfig, o: CallOptions): Promise<GenerateContentResponse> {
-  const model = o.model ?? DEFAULT_MODEL;
+  const model = o.model ?? getDefaultModel();
+  const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS ?? 30000);
   let lastErr: unknown;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     if (attempt > 0) {
@@ -61,7 +66,7 @@ export async function generate(contents: Content[] | string, config: GenerateCon
       if (o.simulate === "429") throw new ApiError({ message: "Simulated 429 RESOURCE_EXHAUSTED (demo switch)", status: 429 });
       if (o.simulate === "timeout") throw new GeminiUnavailable("Simulated timeout (demo switch)", 504);
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
+      const timer = setTimeout(() => ac.abort(), timeoutMs);
       try {
         const res = await getClient().models.generateContent({ model, contents, config: { temperature: 0.2, ...config, abortSignal: ac.signal } });
         o.usage.calls++;
@@ -80,7 +85,7 @@ export async function generate(contents: Content[] | string, config: GenerateCon
   }
   const status = statusOf(lastErr);
   const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
-  throw new GeminiUnavailable(describe(status, msg, o.model ?? DEFAULT_MODEL), status, o.usage.retries);
+  throw new GeminiUnavailable(describe(status, msg, model), status, o.usage.retries);
 }
 
 export interface JsonCallOptions extends CallOptions {
