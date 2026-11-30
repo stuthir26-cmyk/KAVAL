@@ -7,6 +7,7 @@ import type { Analysis } from "./analysis";
 import { earlierDependency, indexAt } from "./analysis";
 import { Ledger, addMetricEvidence, addLogEvidence, addEventEvidence, addChangeEvidence, hhmmss } from "./ledger";
 import { graphOf } from "./topology";
+import { redact } from "./redact";
 
 export const TOOL_DOCS = {
   onset_order:
@@ -46,7 +47,13 @@ function safePattern(p: string): RegExp | null {
   }
 }
 
+/** Findings go to Gemini (hypothesis board, function responses), so they are redacted like the ledger. */
 export function runTest(test: FalsificationTest, t: Telemetry, a: Analysis, l: Ledger): TestResult {
+  const r = runTestRaw(test, t, a, l);
+  return { ...r, finding: redact(r.finding) };
+}
+
+function runTestRaw(test: FalsificationTest, t: Telemetry, a: Analysis, l: Ledger): TestResult {
   const service = String(test.args.service ?? "");
   const base = { ...test, evidence_ids: [] as string[] };
   if (!t.services.includes(service)) {
@@ -108,6 +115,9 @@ export function runTest(test: FalsificationTest, t: Telemetry, a: Analysis, l: L
       const given = String(test.args.reason ?? "").trim();
       if (!/^[A-Za-z]{2,40}$/.test(given)) {
         return { ...base, passed: true, inconclusive: true, finding: `"${given.slice(0, 60)}" is not a Kubernetes event reason; test skipped.` };
+      }
+      if (t.missing.some((m) => m.source === "event" && (!m.service || m.service === service))) {
+        return { ...base, passed: true, inconclusive: true, finding: `Kubernetes events for ${service} are missing in this window; cannot test.` };
       }
       const reason = given.toLowerCase();
       const ev = t.events.filter((e) => e.service === service && e.reason.toLowerCase() === reason);
