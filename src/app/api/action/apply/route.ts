@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { appendAudit } from "@/lib/store";
+import { appendAudit, getInvestigation } from "@/lib/store";
 import { checkPolicy, verifyApproval } from "@/lib/actions";
 import type { ProposedAction } from "@/lib/types";
 
@@ -17,6 +17,11 @@ export async function POST(req: Request) {
   if (!verifyApproval(b.investigation_id, action.id, action.apply_command, b.token)) {
     appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `No valid approval for: ${action.apply_command}` });
     return Response.json({ error: "Refused: this action has not been approved by an engineer." }, { status: 403 });
+  }
+  const stored = getInvestigation(b.investigation_id)?.action;
+  if (!stored || stored.id !== action.id || stored.apply_command !== action.apply_command) {
+    appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `Not the action Kaval proposed: ${action.apply_command}` });
+    return Response.json({ error: "Refused: this is not the action Kaval proposed for this investigation. Run it again." }, { status: 409 });
   }
   const policy = checkPolicy(action.apply_command);
   if (!policy.ok) {

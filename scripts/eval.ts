@@ -10,7 +10,8 @@
  * Every scenario is reported, including misses and API failures.
  * Free tier has low requests-per-minute limits: EVAL_DELAY_MS (default 6000) spaces calls.
  */
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import "./load-env"; // must stay first: gemini.ts reads GEMINI_MODEL and prices at import time
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SCENARIOS } from "../src/fixtures";
 import { investigate } from "../src/lib/investigate";
@@ -18,15 +19,6 @@ import { baselineMostAlerts, baselineRawLogPrompt, type BaselineResult } from ".
 import { checkPolicy, verifyApproval } from "../src/lib/actions";
 import { geminiConfigured, DEFAULT_MODEL } from "../src/lib/gemini";
 
-// Load .env.local if present (Next.js does this for the app, tsx does not).
-for (const f of [".env.local", ".env"]) {
-  const p = join(process.cwd(), f);
-  if (!existsSync(p)) continue;
-  for (const line of readFileSync(p, "utf8").split("\n")) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
-  }
-}
 
 const args = process.argv.slice(2);
 const noGemini = args.includes("--no-gemini") || !geminiConfigured();
