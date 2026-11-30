@@ -1,5 +1,7 @@
 import { connection } from "next/server";
 import { geminiConfigured, DEFAULT_MODEL } from "@/lib/gemini";
+import { liveSourceStatus } from "@/lib/sources/live";
+import { gcpSourceConfigured } from "@/lib/sources/gcp";
 
 
 // Lets the UI say up front whether Gemini is reachable, without exposing the key.
@@ -9,6 +11,8 @@ export async function GET() {
     gemini_configured: geminiConfigured(),
     model: DEFAULT_MODEL,
     apply_mode: process.env.KAVAL_ALLOW_APPLY === "true" && !process.env.VERCEL ? "live" : "simulated",
+    live_source: liveSourceStatus(),
+    gcp_source_configured: gcpSourceConfigured(),
     data: "replay fixtures (synthetic, labelled)",
   });
 }
