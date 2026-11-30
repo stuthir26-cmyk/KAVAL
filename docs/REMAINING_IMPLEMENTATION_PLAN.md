@@ -2,7 +2,8 @@
 
 **Created:** 30 Nov 2026  
 **Sources reconciled:** `PROGRESS.md`, `docs/PROGRESS.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/PRD.md`, and current codebase state (`src/`, `scripts/`, `eval/`).  
-**Target milestones:** Round 2 live demo & eval table (12–13 Dec 2026) · Grand Finale (28–29 Dec 2026).
+**Target milestones:** Round 2 live demo & eval table (12–13 Dec 2026) · Grand Finale (28–29 Dec 2026).  
+**Individual plans:** [Person 1](PLAN_PERSON_1.md) · [Person 2](PLAN_PERSON_2.md) · [Person 3](PLAN_PERSON_3.md)
 
 ---
 
