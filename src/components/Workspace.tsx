@@ -316,31 +316,39 @@ export default function Workspace() {
             </div>
           )}
           {scenarios && !scenarios.length && <p className="empty">No incidents recorded. Add fixtures to src/fixtures and reload.</p>}
-          <ul className="inbox-list">
-            {scenarios?.map((s) => {
-              const c = cases[s.id];
-              return (
-                <li key={s.id}>
-                  <button className="inbox-item" aria-current={s.id === selectedId} onClick={() => setSelectedId(s.id)}>
-                    <span className="sid">{s.id}</span>
-                    <span className="title">{s.title}</span>
-                    <span className="count num" aria-label={`${s.alerts} alerts`}>
-                      {s.alerts}
-                    </span>
-                    <span className="done">
-                      <span className="dataset-badge">{s.dataset === "recorded" ? "Recorded" : "Synthetic"}</span>
-                      {c?.verdict && (
-                        <>
-                          {" "}· <span className="mono">{c.verdict.top?.service ?? "no cause"}</span>
-                          {c.diagnosis ? `, ${c.diagnosis.decision}ed` : ""}
-                        </>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {(["recorded", "synthetic"] as const).map((set) => {
+            const list = scenarios?.filter((s) => (s.dataset ?? "synthetic") === set) ?? [];
+            if (!list.length) return null;
+            return (
+              <section key={set} className="inbox-group" aria-labelledby={`inbox-${set}`}>
+                <h3 id={`inbox-${set}`} className="t-label inbox-group-h">
+                  {set === "recorded" ? "Recorded" : "Synthetic"} · {list.length}
+                </h3>
+                <ul className="inbox-list">
+                  {list.map((s) => {
+                    const c = cases[s.id];
+                    return (
+                      <li key={s.id}>
+                        <button className="inbox-item" aria-current={s.id === selectedId} onClick={() => setSelectedId(s.id)} title={s.title}>
+                          <span className="sid">{s.id}</span>
+                          <span className="title">{s.title}</span>
+                          <span className="count num" aria-label={`${s.alerts} alerts`}>
+                            {s.alerts}
+                          </span>
+                          {c?.verdict && (
+                            <span className="done">
+                              <span className="mono">{c.verdict.top?.service ?? "no cause"}</span>
+                              {c.diagnosis ? `, ${c.diagnosis.decision}ed` : ""}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
           <p className="trust">
             CodeRed &rsquo;26 prototype. {health?.live_source?.configured ? "LiveSource configured locally; replay fixtures labelled." : "Incidents are replays; nothing here touches a real system."}
           </p>
@@ -538,10 +546,8 @@ export default function Workspace() {
               {scenario.lanes && <Lanes data={scenario.lanes} answer={v && !loading ? v.top?.service : null} />}
 
               {!v && !loading && (
-                <section aria-labelledby="how-h">
-                  <h2 id="how-h" className="t-label" style={{ marginBottom: 12 }}>
-                    What Investigate does
-                  </h2>
+                <details className="how-wrap">
+                  <summary>What does Investigate do?</summary>
                   <ol className="how">
                     <li>
                       <b>Ranks who broke first.</b> A service that failed after its dependency is a victim, not the cause.
@@ -556,7 +562,7 @@ export default function Workspace() {
                       <b>Checks every claim</b> against the evidence it cites before you see it.
                     </li>
                   </ol>
-                </section>
+                </details>
               )}
 
               {v && !loading && (
