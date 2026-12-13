@@ -3,7 +3,7 @@
 // server-side dry run; a human must approve, and the policy below blocks
 // anything outside a small allowlist even after approval.
 
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { CauseType, ProposedAction, Telemetry } from "./types";
 
 const NS = process.env.KAVAL_NAMESPACE || "default";
@@ -79,7 +79,24 @@ export function checkPolicy(cmd: string): { ok: boolean; reason: string } {
 
 // ---- approval tokens (so apply can't be called without a human approve step)
 
-const SECRET = process.env.KAVAL_SECRET || randomBytes(32).toString("hex");
+// Serverless hosts (Vercel) run each request on whichever instance is free, so the
+// secret must be the same on every instance. KAVAL_SECRET is preferred; otherwise we
+// derive one from the deployment's own server-side settings.
+const SECRET =
+  process.env.KAVAL_SECRET ||
+  createHash("sha256")
+    .update(`kaval|${process.env.GEMINI_API_KEY ?? ""}|${process.env.VERCEL_PROJECT_ID ?? ""}`)
+    .digest("hex");
+
+/** Signs the action Kaval proposed, so any server instance can check it later. */
+export function proposalSig(investigationId: string, a: Pick<ProposedAction, "id" | "apply_command">): string {
+  return createHmac("sha256", SECRET).update(`proposal|${investigationId}|${a.id}|${a.apply_command}`).digest("hex").slice(0, 32);
+}
+
+/** True when this exact action is the one Kaval proposed for this investigation. */
+export function isProposed(investigationId: string, a: ProposedAction | undefined): boolean {
+  return !!a?.sig && proposalSig(investigationId, a) === a.sig;
+}
 
 export function approvalToken(investigationId: string, actionId: string, command: string): string {
   return createHmac("sha256", SECRET).update(`${investigationId}|${actionId}|${command}`).digest("hex").slice(0, 32);

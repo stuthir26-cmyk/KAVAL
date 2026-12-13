@@ -42,6 +42,22 @@ const CAUSE_LABEL: Record<string, string> = {
   other: "other",
 };
 
+// Serverless hosts keep no shared memory between requests, so the browser keeps its
+// own copy of every audit entry the server returns and merges it with the server log.
+const AUDIT_KEY = "kaval.audit.v1";
+function readLocalAudit(): AuditEntry[] {
+  try {
+    return JSON.parse(localStorage.getItem(AUDIT_KEY) ?? "[]") as AuditEntry[];
+  } catch {
+    return [];
+  }
+}
+function mergeAudit(...lists: AuditEntry[][]): AuditEntry[] {
+  const seen = new Map<string, AuditEntry>();
+  for (const e of lists.flat()) seen.set(`${e.ts}|${e.investigation_id}|${e.detail}`, e);
+  return [...seen.values()].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 200);
+}
+
 async function post<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `Server returned ${r.status}.` }));
@@ -87,10 +103,23 @@ export default function Workspace() {
 
   const loadAudit = useCallback(() => {
     setAuditError(null);
+    const local = readLocalAudit();
     fetch("/api/audit")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Server returned ${r.status}`))))
-      .then((j) => setAudit(j.audit))
-      .catch((e) => setAuditError(e.message));
+      .then((j) => setAudit(mergeAudit(j.audit ?? [], local)))
+      .catch((e) => (local.length ? setAudit(mergeAudit(local)) : setAuditError(e.message)));
+  }, []);
+
+  /** Keeps an audit entry the server just wrote, and shows it straight away. */
+  const record = useCallback((entry: AuditEntry | undefined) => {
+    if (!entry?.ts) return;
+    const next = mergeAudit([entry], readLocalAudit());
+    try {
+      localStorage.setItem(AUDIT_KEY, JSON.stringify(next));
+    } catch {
+      /* storage full or blocked: still shown for this visit */
+    }
+    setAudit((cur) => mergeAudit([entry], cur ?? []));
   }, []);
 
   const showTab = (t: "evidence" | "audit") => {
@@ -183,7 +212,8 @@ export default function Workspace() {
     if (!v || !selectedId) return;
     setBusy(`d-${decision}`);
     try {
-      await post("/api/decision", { investigation_id: v.investigation_id, scenario_id: selectedId, decision, corrected_service: service, note, top: v.top?.service });
+      const entry = await post<AuditEntry>("/api/decision", { investigation_id: v.investigation_id, scenario_id: selectedId, decision, corrected_service: service, note, top: v.top?.service });
+      record(entry);
       patch(selectedId, { diagnosis: { decision, service } });
       const t = await fetch(`/api/scenarios/${selectedId}`).then((r) => r.json());
       patch(selectedId, { diagnosis: { decision, service }, truth: t.truth });
@@ -199,7 +229,8 @@ export default function Workspace() {
     if (!v?.action || !selectedId) return;
     setBusy(`a-${decision}`);
     try {
-      const r = await post<{ token?: string }>("/api/action", { investigation_id: v.investigation_id, action: v.action, decision });
+      const r = await post<{ token?: string; entry?: AuditEntry }>("/api/action", { investigation_id: v.investigation_id, action: v.action, decision });
+      record(r.entry);
       patch(selectedId, { action: { decision, token: r.token } });
       if (tab === "audit") loadAudit();
     } catch (e) {
@@ -213,7 +244,8 @@ export default function Workspace() {
     if (!v?.action || !selectedId || !cs.action?.token) return;
     setBusy("apply");
     try {
-      const r = await post<{ output: string; simulated: boolean }>("/api/action/apply", { investigation_id: v.investigation_id, action: v.action, token: cs.action.token });
+      const r = await post<{ output: string; simulated: boolean; entry?: AuditEntry }>("/api/action/apply", { investigation_id: v.investigation_id, action: v.action, token: cs.action.token });
+      record(r.entry);
       patch(selectedId, { action: { ...cs.action, result: r.output } });
     } catch (e) {
       patch(selectedId, { action: { ...cs.action, error: (e as Error).message } });
@@ -341,9 +373,6 @@ export default function Workspace() {
               );
             })}
           </ul>
-          <p className="trust">
-            CodeRed &rsquo;26 prototype. {health?.live_source?.configured ? "LiveSource configured locally; replay fixtures labelled." : "Incidents are replays; nothing here touches a real system."}
-          </p>
         </nav>
 
         {/* ---- the incident sheet */}
@@ -687,8 +716,9 @@ export default function Workspace() {
                       v={v}
                       scenarioTitle={scenario.title}
                       diagnosis={cs.diagnosis}
-                      onLogged={() => {
-                        if (tab === "audit") loadAudit();
+                      audit={audit}
+                      onLogged={(entry) => {
+                        record(entry);
                       }}
                     />
 
@@ -881,12 +911,14 @@ function PostmortemBox({
   v,
   scenarioTitle,
   diagnosis,
+  audit,
   onLogged,
 }: {
   v: Verdict;
   scenarioTitle: string;
   diagnosis?: { decision: "confirm" | "correct" | "reject"; service?: string };
-  onLogged: () => void;
+  audit: AuditEntry[] | null;
+  onLogged: (entry?: AuditEntry) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [initialDraft, setInitialDraft] = useState<string>("");
@@ -901,6 +933,7 @@ function PostmortemBox({
       const r = await post<{ draft: string }>("/api/postmortem", {
         investigation_id: v.investigation_id,
         verdict: v,
+        audit: (audit ?? readLocalAudit()).filter((a) => a.investigation_id === v.investigation_id),
         scenario_title: scenarioTitle,
         diagnosis,
       });
@@ -927,14 +960,14 @@ function PostmortemBox({
   const logReview = async () => {
     setBusy(true);
     try {
-      await post("/api/postmortem", {
+      const r = await post<{ entry?: AuditEntry }>("/api/postmortem", {
         investigation_id: v.investigation_id,
         scenario_id: v.scenario_id,
         save_audit: true,
         edits_count: edits,
       });
       setStatus(`Logged postmortem review (${edits} edit${edits === 1 ? "" : "s"}).`);
-      onLogged();
+      onLogged(r.entry);
     } catch (e) {
       setStatus((e as Error).message);
     } finally {

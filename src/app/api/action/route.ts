@@ -1,5 +1,5 @@
 import { appendAudit, getInvestigation } from "@/lib/store";
-import { approvalToken, checkPolicy } from "@/lib/actions";
+import { approvalToken, checkPolicy, isProposed } from "@/lib/actions";
 import type { ProposedAction } from "@/lib/types";
 
 // Approve or block the proposed runbook step. Approval returns a token that the
@@ -11,10 +11,13 @@ export async function POST(req: Request) {
     return Response.json({ error: "Need investigation_id, action and decision (approve or block)." }, { status: 400 });
   }
   // Only the action Kaval itself proposed for a known investigation can be approved.
-  const stored = getInvestigation(b.investigation_id);
-  if (!stored) return Response.json({ error: "Investigation not found on this server (it may have restarted). Run the investigation again." }, { status: 404 });
-  if (!stored.action) return Response.json({ error: "This investigation has no proposed action to approve." }, { status: 409 });
-  if (stored.action.id !== action.id || stored.action.apply_command !== action.apply_command) {
+  // Checked by signature, not by memory: on Vercel the approve request can land on a
+  // different server instance from the one that ran the investigation.
+  const stored = getInvestigation(b.investigation_id)?.action;
+  const proposed = stored
+    ? stored.id === action.id && stored.apply_command === action.apply_command
+    : isProposed(b.investigation_id, action);
+  if (!proposed) {
     return Response.json({ error: "Action does not match the one Kaval proposed for this investigation." }, { status: 409 });
   }
   const actor = String(b.actor ?? "on-call engineer").slice(0, 60);

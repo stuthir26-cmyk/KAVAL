@@ -3,6 +3,7 @@ import { investigate } from "@/lib/investigate";
 import { matchAlertToScenario } from "@/lib/match-alert";
 import { collectLiveTelemetry, liveSourceConfigured } from "@/lib/sources/live";
 import { saveInvestigation, pastIncidents } from "@/lib/store";
+import { proposalSig } from "@/lib/actions";
 import type { Telemetry } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
   const drop = (body.drop ?? []).filter((d) => d === "trace" || d === "log");
   try {
     const v = await investigate(structuredClone(telemetry), { scenarioId, alertText: alertText?.slice(0, 400), simulate, dropSources: drop, history: pastIncidents() });
+    if (v.action) v.action.sig = proposalSig(v.investigation_id, v.action);
     saveInvestigation(v);
     return Response.json(matchedReason ? { ...v, matched_reason: matchedReason } : v);
   } catch (e) {

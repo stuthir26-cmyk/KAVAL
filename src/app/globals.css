@@ -412,14 +412,6 @@ code,
   font-size: 14px;
   line-height: 20px;
 }
-.trust {
-  margin-top: auto;
-  padding: var(--s4);
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
 .switch input {
   width: 20px;
   height: 20px;

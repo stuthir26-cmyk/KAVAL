@@ -1,6 +1,6 @@
 import { appendAudit, getInvestigation, readAudit } from "@/lib/store";
 import { buildPostmortemDraft } from "@/lib/postmortem";
-import type { Verdict } from "@/lib/types";
+import type { AuditEntry, Verdict } from "@/lib/types";
 
 export async function POST(req: Request) {
   const b = await req.json().catch(() => null);
@@ -26,7 +26,9 @@ export async function POST(req: Request) {
     return Response.json({ error: "Investigation not found." }, { status: 404 });
   }
 
-  const draft = buildPostmortemDraft(verdict, readAudit(200), {
+  // The browser sends the audit entries it holds, because a serverless instance may not have them.
+  const sent = Array.isArray(b.audit) ? (b.audit as AuditEntry[]).slice(0, 200) : [];
+  const draft = buildPostmortemDraft(verdict, sent.length ? sent : readAudit(200), {
     scenarioTitle: typeof b.scenario_title === "string" ? b.scenario_title : undefined,
     diagnosis: b.diagnosis,
   });

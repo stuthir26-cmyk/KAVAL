@@ -147,6 +147,7 @@ export interface ProposedAction {
   diff: string;
   risk: "low" | "medium";
   reversible: boolean;
+  sig?: string; // server signature: proves Kaval proposed this exact action
 }
 
 export interface Verdict {

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { appendAudit, getInvestigation } from "@/lib/store";
-import { checkPolicy, verifyApproval } from "@/lib/actions";
+import { checkPolicy, isProposed, verifyApproval } from "@/lib/actions";
 import type { ProposedAction } from "@/lib/types";
 
 const run = promisify(execFile);
@@ -19,7 +19,10 @@ export async function POST(req: Request) {
     return Response.json({ error: "Refused: this action has not been approved by an engineer." }, { status: 403 });
   }
   const stored = getInvestigation(b.investigation_id)?.action;
-  if (!stored || stored.id !== action.id || stored.apply_command !== action.apply_command) {
+  const proposed = stored
+    ? stored.id === action.id && stored.apply_command === action.apply_command
+    : isProposed(b.investigation_id, action);
+  if (!proposed) {
     appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `Not the action Kaval proposed: ${action.apply_command}` });
     return Response.json({ error: "Refused: this is not the action Kaval proposed for this investigation. Run it again." }, { status: 409 });
   }
@@ -31,7 +34,9 @@ export async function POST(req: Request) {
 
   const live = process.env.KAVAL_ALLOW_APPLY === "true" && !process.env.VERCEL;
   if (!live) {
+    const entry = appendAudit({ investigation_id: b.investigation_id, actor: "kaval", kind: "action", decision: "approve", detail: `Simulated run (replay mode, nothing changed): ${action.apply_command}` });
     return Response.json({
+      entry,
       simulated: true,
       output: `Replay mode: nothing was changed. On a live cluster Kaval would first run:\n  ${action.command}\nthen, after this approval:\n  ${action.apply_command}`,
     });
