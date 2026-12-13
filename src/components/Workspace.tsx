@@ -270,6 +270,7 @@ export default function Workspace() {
         <p className="status-line">
           {health && !health.gemini_configured && <IconWarn />}
           <span className="hide-sm">Replay of recorded incidents · </span>
+          {health?.gemini_configured && <span className="live-dot" aria-hidden="true" />}
           <span>{aiText}</span>
           <span className="hide-sm"> · Changes {health?.apply_mode === "live" ? "need approval" : "simulated"}</span>
         </p>
@@ -348,31 +349,39 @@ export default function Workspace() {
             </div>
           )}
           {scenarios && !scenarios.length && <p className="empty">No incidents recorded. Add fixtures to src/fixtures and reload.</p>}
-          <ul className="inbox-list">
-            {scenarios?.map((s) => {
-              const c = cases[s.id];
-              return (
-                <li key={s.id}>
-                  <button className="inbox-item" aria-current={s.id === selectedId} onClick={() => setSelectedId(s.id)}>
-                    <span className="sid">{s.id}</span>
-                    <span className="title">{s.title}</span>
-                    <span className="count num" aria-label={`${s.alerts} alerts`}>
-                      {s.alerts}
-                    </span>
-                    <span className="done">
-                      <span className="dataset-badge">{s.dataset === "recorded" ? "Recorded" : "Synthetic"}</span>
-                      {c?.verdict && (
-                        <>
-                          {" "}· <span className="mono">{c.verdict.top?.service ?? "no cause"}</span>
-                          {c.diagnosis ? `, ${c.diagnosis.decision}ed` : ""}
-                        </>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {(["recorded", "synthetic"] as const).map((set) => {
+            const list = scenarios?.filter((s) => (s.dataset ?? "synthetic") === set) ?? [];
+            if (!list.length) return null;
+            return (
+              <section key={set} className="inbox-group" aria-labelledby={`inbox-${set}`}>
+                <h3 id={`inbox-${set}`} className="t-label inbox-group-h">
+                  {set === "recorded" ? "Recorded" : "Synthetic"} · {list.length}
+                </h3>
+                <ul className="inbox-list">
+                  {list.map((s) => {
+                    const c = cases[s.id];
+                    return (
+                      <li key={s.id}>
+                        <button className="inbox-item" aria-current={s.id === selectedId} onClick={() => setSelectedId(s.id)} title={s.title}>
+                          <span className="sid">{s.id}</span>
+                          <span className="title">{s.title}</span>
+                          <span className="count num" aria-label={`${s.alerts} alerts`}>
+                            {s.alerts}
+                          </span>
+                          {c?.verdict && (
+                            <span className="done">
+                              <span className="mono">{c.verdict.top?.service ?? "no cause"}</span>
+                              {c.diagnosis ? `, ${c.diagnosis.decision}ed` : ""}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
         </nav>
 
         {/* ---- the incident sheet */}
@@ -427,7 +436,7 @@ export default function Workspace() {
               )}
 
               {cs.error && !loading && (
-                <div className="banner" role="alert">
+                <div className="banner danger" role="alert">
                   <IconWarn />
                   <span>Investigation didn&rsquo;t finish: {cs.error} Try again, or turn off the demo switches.</span>
                 </div>
@@ -446,7 +455,7 @@ export default function Workspace() {
               {v && !loading && (
                 <>
                   {v.matched_reason && (
-                    <div className="banner" role="status">
+                    <div className="banner ok" role="status">
                       <IconPass />
                       <span>
                         <b>Alert matched:</b> {v.matched_reason}.
@@ -567,10 +576,8 @@ export default function Workspace() {
               {scenario.lanes && <Lanes data={scenario.lanes} answer={v && !loading ? v.top?.service : null} />}
 
               {!v && !loading && (
-                <section aria-labelledby="how-h">
-                  <h2 id="how-h" className="t-label" style={{ marginBottom: 12 }}>
-                    What Investigate does
-                  </h2>
+                <details className="how-wrap">
+                  <summary>What does Investigate do?</summary>
                   <ol className="how">
                     <li>
                       <b>Ranks who broke first.</b> A service that failed after its dependency is a victim, not the cause.
@@ -585,7 +592,7 @@ export default function Workspace() {
                       <b>Checks every claim</b> against the evidence it cites before you see it.
                     </li>
                   </ol>
-                </section>
+                </details>
               )}
 
               {v && !loading && (
@@ -679,7 +686,7 @@ export default function Workspace() {
                           ) : (
                             <div className="result" role="status">
                               {cs.action.error ? (
-                                <div className="banner">
+                                <div className="banner danger">
                                   <IconWarn />
                                   <span>{cs.action.error}</span>
                                 </div>
@@ -789,7 +796,7 @@ function SuspectRow({ h, onOpen, selected }: { h: Hypothesis; onOpen: (id: strin
         <ul className="tests">
           {h.tests.map((t, i) => (
             <li key={i} className="test">
-              {t.inconclusive ? <IconUnknown /> : t.passed ? <IconPass /> : <IconFail />}
+              <span className={`tico ${t.inconclusive ? "unk" : t.passed ? "ok" : "bad"}`}>{t.inconclusive ? <IconUnknown /> : t.passed ? <IconPass /> : <IconFail />}</span>
               <span>
                 <span className="sr-only">{t.inconclusive ? "Inconclusive: " : t.passed ? "Survived: " : "Failed: "}</span>
                 <span className="fn">
