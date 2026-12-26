@@ -66,7 +66,8 @@ This writes `eval/results.csv`, `eval/results.md` and `eval/results.json`, with 
 **Baselines and their limits**
 - **B1 raw-log prompt:** paste alerts and logs into Gemini and ask for the cause. It has no call graph or onset order and no citations, its context grows with log volume, and it tends to blame the loudest service.
 - **B2 most alerts:** the service with the most alert firings is the cause. It fails on cascades and decoys, where callers or a noisy neighbour alert more than the broken service.
-- **B3 human:** time taken by practitioners using only Grafana. We run this live with survey volunteers. It is not in the script.
+- **B3 latest change wins:** the service with the newest change before the first alert. A one-line rule a judge may suggest. It gets 10 of 14 synthetic incidents right; on live drills the email decoy (a harmless broken release 30 s after the fault) is always the newest change.
+- **Human baseline:** time taken by practitioners using only Grafana. We run this live with survey volunteers (`docs/b3-protocol.md`). It is not in the script.
 
 ### Log volume: where pasting logs into an LLM breaks
 
@@ -81,6 +82,27 @@ Same 14 incidents, with each one's logs multiplied 1x to 50x by ordinary INFO tr
 
 At 20x (about 4,250 lines, a quiet 15-minute window for a real cluster), B1's prompt would need about 122k tokens, so it is cut to the newest lines and loses the broken service's first error in 7 of 7 incidents that have one. Kaval sends the same 13-item evidence ledger (about 2.5k tokens of telemetry) at every volume and stays 14/14 (rule-based run).
 
+## Live mode: a real cluster, a real alert, a real fix
+
+For the finale Kaval also runs inside a Kubernetes cluster next to the OpenTelemetry Demo
+shop. One install script sets it all up: `deploy/finale/install.sh`. The runbook is in
+[deploy/finale/README.md](deploy/finale/README.md).
+
+1. Prometheus fires a real alert. Alertmanager sends it to Kaval with a shared secret.
+2. Kaval waits about 45 s for data, then investigates by itself. Nobody clicks anything.
+3. Kaval's change watcher (every 5 s) knows what changed, with old and new values and
+   revision numbers, so the fix is the exact undo, or restoring the number of copies.
+   A code fault with no recorded change gets no fix: Kaval hands over to a person.
+4. A signed-in approver taps Approve on their phone. Kaval refuses a stale fix, runs a
+   server-side trial, then applies it with a restricted account that cannot delete
+   anything or read secrets.
+5. Kaval follows the error rate and marks the incident recovered after 60 s of normal.
+
+Viewers can see everything; only approvers can approve. Approvals work once, and only
+for 10 minutes. Live mode refuses to start without `KAVAL_SECRET`. Approving from Slack
+is switched off. Five drills (`drills/drill.sh`) and an email decoy test it, and
+`npm run drills` plus `npm run eval:live` record and score the runs.
+
 ## Judge mode
 
 Open **Demo → Judge mode**. On each incident the chart stays hidden and the viewer picks the service they think broke first. Then Kaval investigates, and a "You vs Kaval" table shows both picks, both times and the known cause.
@@ -92,7 +114,7 @@ See [docs/scenarios.md](docs/scenarios.md). There are 12 faults across 4 types (
 ## Limitations and known failures
 
 - Synthetic cascades are cleaner than real ones, so the rule-based ranking scores very high on them. That number says little about real clusters. Judge Kaval on recorded fixtures, and on what it adds over the ranking: cause type, falsification and checkable claims.
-- `scripts/record-fixture.ts` and the live apply path have not yet been run against a cluster in this build.
+- Live mode has been run end to end on a local k3s cluster with a stand-in shop and mock monitoring (the build container cannot pull the shop's images). The full OTel Demo run happens on the demo laptop.
 - The audit log and history go to Upstash Redis when `KV_REST_API_URL` and `KV_REST_API_TOKEN` are set (Vercel → Storage → Upstash for Redis adds them). Without them they are files under `.kaval/` locally, or temporary per-instance `/tmp` on Vercel, and the browser keeps its own copy.
 - The cost column is an estimate from the per-token prices you set.
 - Free-tier Gemini requests may be used by Google, so only synthetic or team-generated telemetry should be sent. Kaval redacts keys, tokens, emails and card numbers first (`src/lib/redact.ts`).

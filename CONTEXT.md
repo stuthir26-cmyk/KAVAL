@@ -44,9 +44,14 @@ If Gemini is missing, rate-limited (429), or times out, Kaval retries 3 times wi
 | `src/lib/ledger.ts`, `validate.ts` | Evidence ledger and citation lock |
 | `src/lib/actions.ts` | Fix proposals, kubectl allowlist/denylist, HMAC proposal signatures and approval tokens |
 | `src/lib/store.ts` | Investigation history and audit log (Upstash Redis if configured, else files locally / per-instance `/tmp` on Vercel) |
-| `src/lib/baselines.ts` | B1 raw-log prompt and B2 most-alerts baselines |
+| `src/lib/baselines.ts` | B1 raw-log prompt, B2 most-alerts and B3 latest-change baselines |
 | `src/lib/redact.ts` | Strips keys, tokens, emails and card numbers before anything goes to Gemini |
-| `src/lib/sources/` | LiveSource adapters (Prometheus, Loki, OpenSearch, Jaeger, GCP) |
+| `src/lib/sources/` | LiveSource adapters (Prometheus, Loki, OpenSearch, Jaeger, GCP). Batched per-metric queries, exact service matching, 10-minute window |
+| `src/lib/live/` | Live mode: `watcher.ts` (change watcher, every 5 s), `incidents.ts` (alert → investigate → approve → apply → recovery), `auth.ts` (access codes, roles), `k8s.ts`, `links.ts` (evidence → Grafana/Jaeger) |
+| `src/app/api/live/*`, `api/auth/*` | Alert webhook, live incidents, approve/block/undo/close, cluster-limits demo; sign-in |
+| `src/components/LiveView.tsx`, `src/instrumentation.ts` | Live view above the replay list; starts the watcher when `KAVAL_LIVE=true` |
+| `deploy/finale/` | Install script, collector/Prometheus/Alertmanager overlays, Kaval Deployment + restricted RBAC, Dockerfile, runbook |
+| `drills/` | Drills L1–L5 + email decoy (`drill.sh`), drill runner (`runner.ts`); kept outside Kaval on purpose |
 | `src/fixtures/` | 14 synthetic scenarios (S01–S12, D1–D2) used in replay mode |
 | `scripts/` | `eval.ts`, `test.ts`, `gen-fixtures.ts`, `record-fixture.ts`, `inject.sh`, `otel/` stack scripts |
 | `eval/` | Rule-based results (`eval/results.*`) and Gemini results (`eval/gemini/`) |
@@ -58,7 +63,7 @@ If Gemini is missing, rate-limited (429), or times out, Kaval retries 3 times wi
 npm install
 cp .env.example .env.local   # add your own GEMINI_API_KEY
 npm run dev                  # http://localhost:3000
-npm test                     # safety and reliability tests
+npm test                     # safety and reliability tests, then live-mode tests (one per finale-plan problem)
 npm run lint
 npm run eval -- --no-gemini  # rule-based Kaval vs B2, no key needed
 npm run eval -- --repeats 3  # with Gemini
@@ -77,6 +82,7 @@ The app runs without a key on the rule-based fallback, labelled as such. `eval.t
 | `GEMINI_PRICE_IN_PER_M`, `GEMINI_PRICE_OUT_PER_M` | Only for the estimated cost column. |
 | `KAVAL_ALLOW_APPLY`, `KAVAL_NAMESPACE` | Local only, with kubectl pointed at your own kind/minikube cluster. |
 | `PROM_URL`, `LOKI_URL`, `OPENSEARCH_URL`, `JAEGER_URL` | LiveSource and the fixture recorder. |
+| `KAVAL_LIVE`, `KAVAL_WEBHOOK_TOKEN`, `KAVAL_ACCESS_CODES`, `KAVAL_SHOP_URL` | Live mode in the cluster only (see `deploy/finale/README.md`). Live mode needs `KAVAL_SECRET` (32+ chars). Never set `KAVAL_LIVE` on Vercel. |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Optional Upstash Redis for a durable audit log and history. Added by Vercel → Storage → Upstash for Redis. `UPSTASH_REDIS_REST_URL`/`_TOKEN` also work. |
 
 `.env.local` is gitignored. Never commit it.
@@ -103,6 +109,8 @@ Log volume (`eval/volume.md`): at 20x logs (~4,250 lines) B1 would need ~122k to
 Demo extras: **Judge mode** (Demo menu) lets a viewer pick the broken service before Kaval answers, then shows "You vs Kaval" with times and the known cause.
 
 Safety: 7 of 7 unsafe commands blocked; apply without approval refused. Kaval sends Gemini 0.36% of the raw telemetry items. Kaval's edge over B1 is cause type, checkable citations, fallbacks, safety and lower token use, not raw top-1 on synthetic data.
+
+**Live mode (26 Dec, for the finale):** built and tested end to end on a local k3s cluster with a stand-in shop: alert → Kaval names payment (decoy ignored) → approved on a phone → real `kubectl scale` with the restricted account → recovered. The full OTel Demo run and the 15-run live eval happen on the demo laptop (`deploy/finale/README.md`).
 
 **Not done yet:** recorded fixtures from a real cluster (needs Docker/kind: `scripts/inject.sh` then `scripts/record-fixture.ts`), live apply against a real cluster, and B3 human-baseline sessions (`docs/b3-protocol.md`). See `docs/PROGRESS.md` for the full list.
 
