@@ -13,18 +13,18 @@ export const TOOL_DOCS = {
   onset_order:
     "onset_order(service): FAILS if any dependency of `service` broke at or before it. Use to test whether a service is a victim of something downstream.",
   metric_anomalous:
-    "metric_anomalous(service, metric): FAILS if `metric` (error_rate | p95_ms | restarts | cpu | mem_mb) never left its normal band for `service`.",
+    "metric_anomalous(service, metric): FAILS if `metric` (error_rate | p95_ms | restarts | cpu | mem_mb | available) never left its normal band for `service` (available = ready copies; it fails unless they fell to 0).",
   logs_match:
     "logs_match(service, pattern): FAILS if no WARN/ERROR log line from `service` matches the case-insensitive `pattern` (plain words, | for OR).",
   recent_change:
-    "recent_change(service): FAILS if `service` had no deploy, config or chaos change in the 30 minutes before its onset.",
+    "recent_change(service): FAILS if `service` had no deploy, config, resource-limit, scale or chaos change in the 30 minutes before its onset.",
   k8s_event:
     "k8s_event(service, reason): FAILS if no Kubernetes event with this reason (e.g. OOMKilled, BackOff, Failed, ScalingReplicaSet) exists for `service`.",
   get_trace:
     "get_trace(service): FAILS if traces show only normal spans for `service`, or if a downstream child span in the same trace already failed or accounted for >=70% of the duration (meaning `service` is a victim). Inconclusive if traces are missing or the service has no post-onset spans.",
 } as const;
 
-const METRICS: MetricName[] = ["error_rate", "p95_ms", "restarts", "cpu", "mem_mb"];
+const METRICS: MetricName[] = ["error_rate", "p95_ms", "restarts", "cpu", "mem_mb", "available"];
 
 /** Event reasons Gemini may ask about. Anything else (e.g. a sentence) makes the test inconclusive, not failed. */
 export const K8S_REASONS = ["OOMKilled", "BackOff", "Failed", "ScalingReplicaSet", "Pulled", "Killing", "Unhealthy", "FailedScheduling", "ErrImagePull", "ImagePullBackOff", "Evicted"];
@@ -88,7 +88,9 @@ function runTestRaw(test: FalsificationTest, t: Telemetry, a: Analysis, l: Ledge
       if (!series?.length) {
         return { ...base, passed: true, inconclusive: true, finding: `No ${metric} series for ${service}; cannot test.` };
       }
-      const o = (a.onsets[service] ?? []).find((x) => x.metric === metric || (metric === "error_rate" && x.metric === "absent"));
+      const o = (a.onsets[service] ?? []).find(
+        (x) => x.metric === metric || (metric === "error_rate" && (x.metric === "absent" || x.metric === "down")) || (metric === "available" && x.metric === "down"),
+      );
       if (!o) return { ...base, passed: false, finding: `${service} ${metric} stayed inside its normal band for the whole window.` };
       return { ...base, passed: true, evidence_ids: [addMetricEvidence(l, t, o)], finding: `${service} ${metric} left its band at ${hhmmss(o.ts)}.` };
     }

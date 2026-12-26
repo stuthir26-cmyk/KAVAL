@@ -10,7 +10,7 @@ const BASELINE_POINTS = 24; // first 6 minutes are treated as "normal"
 
 export interface SignalOnset {
   service: string;
-  metric: MetricName | "absent";
+  metric: MetricName | "absent" | "down";
   index: number;
   ts: string;
   band: number; // upper edge of normal
@@ -45,6 +45,7 @@ function band(series: number[], metric: MetricName): { upper: number; typical: n
     restarts: 0.5,
     cpu: 0.35,
     mem_mb: mean * 0.3,
+    available: 0,
   };
   return { upper: mean + Math.max(3 * sd, floor[metric]), typical: mean };
 }
@@ -68,11 +69,26 @@ export function analyse(t: Telemetry): Analysis {
         }
       }
       // Series that stops reporting (pods gone) counts as a primary "absent" onset.
-      if (metric === "error_rate") {
+      // Not on live clusters, where we know the replica count: there, a service that simply
+      // gets no traffic (because its caller is broken) must not look broken itself.
+      if (metric === "error_rate" && !m.available?.length) {
         const firstGap = series.findIndex((v, i) => i >= BASELINE_POINTS && !isNum(v));
         const hadData = series.slice(0, BASELINE_POINTS).some(isNum);
         if (firstGap > 0 && hadData && series.slice(firstGap).every((v) => !isNum(v))) {
           list.push({ service: s, metric: "absent", index: firstGap, ts: tsAt(t, firstGap), band: 0, before: typical, after: NaN });
+        }
+      }
+    }
+    // "No copies running": ready replicas fell to 0 after the baseline had at least one.
+    const avail = (m.available ?? []).map((v) => (v === null ? NaN : v)) as number[];
+    if (avail.length) {
+      // Any earlier reading with copies counts: Kaval's own watcher may have started mid-window.
+      for (let i = BASELINE_POINTS; i < avail.length; i++) {
+        const before = avail.slice(0, i).filter((v) => isNum(v) && v >= 1);
+        if (before.length && isNum(avail[i]) && avail[i] === 0 && (i + 1 >= avail.length || !isNum(avail[i + 1]) || avail[i + 1] === 0)) {
+          const typical = Math.max(...before);
+          list.push({ service: s, metric: "down", index: i, ts: tsAt(t, i), band: 1, before: typical, after: 0 });
+          break;
         }
       }
     }
@@ -83,7 +99,7 @@ export function analyse(t: Telemetry): Analysis {
   const firstOnset: Analysis["firstOnset"] = {};
   for (const s of t.services) {
     const l = onsets[s] ?? [];
-    primaryOnset[s] = l.find((o) => o.metric === "absent" || PRIMARY.includes(o.metric as MetricName)) ?? null;
+    primaryOnset[s] = l.find((o) => o.metric === "absent" || o.metric === "down" || PRIMARY.includes(o.metric as MetricName)) ?? null;
     firstOnset[s] = l[0] ?? null;
   }
   return { onsets, primaryOnset, firstOnset };

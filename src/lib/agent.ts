@@ -29,7 +29,7 @@ function declarations(services: string[]): FunctionDeclaration[] {
   });
   return [
     mk("onset_order", {}, []),
-    mk("metric_anomalous", { metric: { type: "string", enum: ["error_rate", "p95_ms", "restarts", "cpu", "mem_mb"] } }, ["metric"]),
+    mk("metric_anomalous", { metric: { type: "string", enum: ["error_rate", "p95_ms", "restarts", "cpu", "mem_mb", "available"] } }, ["metric"]),
     mk("logs_match", { pattern: { type: "string", description: PATTERN_HINT } }, ["pattern"]),
     mk("recent_change", {}, []),
     mk("k8s_event", { reason: { type: "string", enum: K8S_REASONS, description: "Kubernetes event reason" } }, ["reason"]),

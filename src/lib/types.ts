@@ -1,7 +1,8 @@
 // Shared data contracts for Kaval. Keep these stable: UI, API and eval all use them.
 
 export type Source = "metric" | "log" | "trace" | "event" | "change" | "alert";
-export type MetricName = "error_rate" | "p95_ms" | "restarts" | "cpu" | "mem_mb";
+/** available = ready copies (replicas) running; live clusters only. */
+export type MetricName = "error_rate" | "p95_ms" | "restarts" | "cpu" | "mem_mb" | "available";
 export type CauseType =
   | "crash"
   | "latency"
@@ -15,6 +16,8 @@ export interface LogLine {
   service: string;
   level: "INFO" | "WARN" | "ERROR";
   msg: string;
+  /** Live logs: the trace this line belongs to, when the shop records it. */
+  trace_id?: string;
 }
 export interface Span {
   trace_id: string;
@@ -36,9 +39,17 @@ export interface K8sEvent {
 export interface ChangeRecord {
   ts: string;
   service: string;
-  kind: "deploy" | "config" | "chaos";
+  kind: "deploy" | "config" | "chaos" | "scale" | "resources";
   detail: string;
   previous?: string;
+  /** Live clusters: Deployment revision before and after the change (undo target = from_revision). */
+  from_revision?: number;
+  to_revision?: number;
+  /** Live clusters: replicas before and after, for scale changes. */
+  from_replicas?: number;
+  to_replicas?: number;
+  /** Set when Kaval itself made this change (an approved fix), so it is never suspected. */
+  by_kaval?: boolean;
 }
 export interface FiredAlert {
   ts: string;
@@ -148,6 +159,8 @@ export interface ProposedAction {
   risk: "low" | "medium";
   reversible: boolean;
   sig?: string; // server signature: proves Kaval proposed this exact action
+  /** Live clusters: the Deployment and revision the fix was computed against. Apply refuses if it moved. */
+  target?: { namespace: string; deployment: string; revision?: number; replicas?: number };
 }
 
 export interface Verdict {

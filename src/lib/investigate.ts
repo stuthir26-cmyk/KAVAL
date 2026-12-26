@@ -84,7 +84,7 @@ const hypSchema = (services: string[]) => ({
               properties: {
                 tool: { type: "string", enum: TOOLS },
                 service: { type: "string", enum: services },
-                metric: { type: "string", enum: ["error_rate", "p95_ms", "restarts", "cpu", "mem_mb", ""] },
+                metric: { type: "string", enum: ["error_rate", "p95_ms", "restarts", "cpu", "mem_mb", "available", ""] },
                 pattern: { type: "string", description: PATTERN_HINT },
                 reason: { type: "string", enum: [...K8S_REASONS, ""], description: "Only for k8s_event." },
                 claim: { type: "string", description: "If this hypothesis is true, then ... (what the test expects)" },
@@ -145,11 +145,13 @@ function guessCause(service: string, t: Telemetry, a: Analysis): CauseType {
   const ev = t.events.filter((e) => e.service === service).map((e) => e.reason);
   if (ev.includes("OOMKilled")) return "resource_exhaustion";
   if (ch?.kind === "deploy") return "bad_deploy";
+  if (ch?.kind === "resources") return /memory/.test(ch.detail) ? "resource_exhaustion" : "latency";
+  if (ch?.kind === "scale") return "crash";
   if (ch?.kind === "chaos" && /Network/.test(ch.detail)) return "latency";
   if (ch?.kind === "chaos" && /Stress/.test(ch.detail)) return "resource_exhaustion";
   if (sig.includes("cpu") && sig.includes("p95_ms")) return "resource_exhaustion";
   if (ch?.kind === "config" && !/replicas/.test(ch.detail)) return "bad_config";
-  if (sig.includes("restarts") || sig.includes("absent") || ev.includes("BackOff")) return "crash";
+  if (sig.includes("restarts") || sig.includes("absent") || sig.includes("down") || ev.includes("BackOff")) return "crash";
   if (sig.includes("p95_ms") && !sig.includes("error_rate")) return "latency";
   return "other";
 }
@@ -308,7 +310,7 @@ Mention what is still uncertain, including any missing data. Do not call the cau
     hypotheses = suspects.slice(0, 3).map((s, i) => {
       const cause = guessCause(s.service, t, a);
       const sig = a.primaryOnset[s.service]?.metric;
-      const metric = sig && sig !== "absent" ? sig : "error_rate";
+      const metric = sig === "down" ? "available" : sig && sig !== "absent" ? sig : "error_rate";
       const tests: FalsificationTest[] = [
         { tool: "onset_order", args: { service: s.service }, claim: `If ${s.service} is the root cause, none of its dependencies broke before it.` },
         { tool: "metric_anomalous", args: { service: s.service, metric }, claim: `If ${s.service} is the root cause, its own ${metric} left its normal band.` },

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
-import { collectLiveTelemetry, liveSourceConfigured } from "../src/lib/sources/live";
+import { collectLiveTelemetry, liveSourceConfigured, OTEL_SERVICES } from "../src/lib/sources/live";
 import { collectGcpTelemetry, gcpSourceConfigured } from "../src/lib/sources/gcp";
 import { investigate } from "../src/lib/investigate";
 import { checkPolicy, verifyApproval } from "../src/lib/actions";
@@ -74,9 +74,13 @@ function makePromSeries(startMs: number, svc: string, query: string): [number, s
         );
         return;
       }
-      const svcMatch = q.match(/service_name="([^"]+)"|service="([^"]+)"|pod=~"([^-]+)-/);
-      const svc = svcMatch?.[1] ?? svcMatch?.[2] ?? svcMatch?.[3] ?? "unknown";
-      res.end(JSON.stringify({ data: { result: [{ values: makePromSeries(startMs, svc, q) }] } }));
+      // Batched queries: one series per service, keyed by the query's "by (label)".
+      const label = q.match(/by \(([a-z_]+)/)?.[1] ?? "service_name";
+      if (/restarts|available/.test(q)) {
+        res.end(JSON.stringify({ data: { result: [] } }));
+        return;
+      }
+      res.end(JSON.stringify({ data: { result: OTEL_SERVICES.map((svc) => ({ metric: { [label]: svc }, values: makePromSeries(startMs, svc, q) })) } }));
       return;
     }
 
@@ -173,6 +177,7 @@ function makePromSeries(startMs: number, svc: string, query: string): [number, s
 
     const telemetry = await collectLiveTelemetry({
       endMs,
+      points: POINTS,
       stack: "otel",
       promUrl: baseUrl,
       lokiUrl: baseUrl,

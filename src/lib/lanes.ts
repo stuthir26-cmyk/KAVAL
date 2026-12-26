@@ -12,6 +12,8 @@ const METRIC_LABEL: Record<string, string> = {
   cpu: "CPU",
   mem_mb: "memory",
   absent: "stopped reporting",
+  down: "no copies running",
+  available: "copies running",
 };
 
 export interface Lane {

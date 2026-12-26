@@ -25,7 +25,7 @@ export class Ledger {
   }
 }
 
-function fmtMetric(metric: MetricName | "absent", v: number): string {
+function fmtMetric(metric: MetricName | "absent" | "down", v: number): string {
   if (!Number.isFinite(v)) return "no data";
   switch (metric) {
     case "error_rate":
@@ -44,11 +44,13 @@ function fmtMetric(metric: MetricName | "absent", v: number): string {
 }
 
 export function addMetricEvidence(l: Ledger, t: Telemetry, o: SignalOnset): string {
-  const series = (t.metrics[o.service]?.[o.metric === "absent" ? "error_rate" : o.metric] ?? []) as (number | null)[];
+  const series = (t.metrics[o.service]?.[o.metric === "absent" ? "error_rate" : o.metric === "down" ? "available" : o.metric] ?? []) as (number | null)[];
   const from = Math.max(0, o.index - 8);
   const to = Math.min(t.points - 1, o.index + 12);
   let text: string;
-  if (o.metric === "absent") {
+  if (o.metric === "down") {
+    text = `${o.service} had no copies running from ${hhmmss(o.ts)} (ready replicas ${Math.round(o.before)} → 0)`;
+  } else if (o.metric === "absent") {
     text = `${o.service} stopped reporting metrics at ${hhmmss(o.ts)} (no pods scraped)`;
   } else if (o.metric === "restarts") {
     text = `${o.service} container restarts began at ${hhmmss(o.ts)}, ${fmtMetric("restarts", o.after)} restarts by window end`;
