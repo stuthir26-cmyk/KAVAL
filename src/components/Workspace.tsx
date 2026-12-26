@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuditEntry, Verdict, Hypothesis } from "@/lib/types";
 import EvidencePanel from "./EvidencePanel";
+import { LiveInbox, LiveSheet, useLive } from "./LiveView";
 import Lanes from "./Lanes";
 import type { Lanes as LanesData } from "@/lib/lanes";
 import { IconFail, IconPass, IconUnknown, IconWarn } from "./Icons";
@@ -88,6 +89,22 @@ export default function Workspace() {
   const [auditError, setAuditError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [judgeMode, setJudgeMode] = useState(false);
+  const live = useLive();
+  const [liveId, setLiveId] = useState<string | null>(null);
+  const autoPicked = useRef<string | null>(null);
+  // A new live incident opens by itself: nobody has to click anything.
+  const newestOpen = live.data?.incidents.find((i) => !["recovered", "failed", "closed"].includes(i.state))?.id ?? null;
+  useEffect(() => {
+    if (newestOpen && autoPicked.current !== newestOpen) {
+      autoPicked.current = newestOpen;
+      setLiveId(newestOpen);
+    }
+  }, [newestOpen]);
+  const pickLive = (id: string) => {
+    setLiveId(id);
+    if (window.matchMedia("(max-width: 799px)").matches) requestAnimationFrame(() => document.getElementById("live-sheet")?.scrollIntoView({ block: "start" }));
+  };
+  const liveShown = liveId && live.data?.live && live.data.me ? liveId : null;
   const judgeT0 = useRef<Record<string, number>>({});
   const judgeGuess = useRef<Record<string, string>>({});
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -290,10 +307,10 @@ export default function Workspace() {
         </div>
         <p className="status-line">
           {health && !health.gemini_configured && <IconWarn />}
-          <span className="hide-sm">Replay of recorded incidents · </span>
+          <span className="hide-sm">{live.data?.live ? "Live cluster and replays · " : "Replay of recorded incidents · "}</span>
           {health?.gemini_configured && <span className="live-dot" aria-hidden="true" />}
           <span>{aiText}</span>
-          <span className="hide-sm"> · Changes {health?.apply_mode === "live" ? "need approval" : "simulated"}</span>
+          <span className="hide-sm"> · Changes {live.data?.live || health?.apply_mode === "live" ? "need approval" : "simulated"}</span>
         </p>
         <details className="menu">
           <summary className="btn btn-quiet">Demo{switchesOn ? ` (${switchesOn} on)` : ""}</summary>
@@ -369,6 +386,7 @@ export default function Workspace() {
               </button>
             </div>
           </details>
+          <LiveInbox data={live.data} selected={liveShown} onSelect={pickLive} refresh={live.refresh} />
           {listError && <p className="empty">Couldn&rsquo;t load incidents ({listError}). Check that the server is running, then reload.</p>}
           {!scenarios && !listError && (
             <div style={{ display: "grid", gap: 12, padding: 16 }} aria-label="Loading incidents">
@@ -391,7 +409,15 @@ export default function Workspace() {
                     const c = cases[s.id];
                     return (
                       <li key={s.id}>
-                        <button className="inbox-item" aria-current={s.id === selectedId} onClick={() => setSelectedId(s.id)} title={s.title}>
+                        <button
+                          className="inbox-item"
+                          aria-current={!liveShown && s.id === selectedId}
+                          onClick={() => {
+                            setLiveId(null);
+                            setSelectedId(s.id);
+                          }}
+                          title={s.title}
+                        >
                           <span className="sid">{s.id}</span>
                           <span className="title">{s.title}</span>
                           <span className="count num" aria-label={`${s.alerts} alerts`}>
@@ -415,7 +441,9 @@ export default function Workspace() {
 
         {/* ---- the incident sheet */}
         <main className="pane pane-main">
-          {!scenario ? (
+          {liveShown && live.data ? (
+            <LiveSheet key={liveShown} id={liveShown} data={live.data} refresh={live.refresh} />
+          ) : !scenario ? (
             <p className="empty">{scenarios ? "Pick an incident on the left." : ""}</p>
           ) : (
             <div className="case">
