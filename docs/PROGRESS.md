@@ -1,7 +1,18 @@
 # Kaval: work progress
 
 CodeRed '26, NTT DATA (Niveus) Track, PS 02: AI Incident Investigation.
-Owner: STUTHI. Last updated 30 Nov 2026.
+Owner: STUTHI. Last updated 26 Dec 2026.
+
+## Latest update (26 Dec 2026, before the finale)
+
+Live at https://kaval-six.vercel.app (deploys from `main`).
+
+1. **Judge mode.** Demo menu → Judge mode. The viewer picks the broken service with the chart hidden, presses Investigate, and a "You vs Kaval" table shows both picks, both times and the known cause. S04 and S07 work best, because the loudest service is not the cause.
+2. **Log-volume eval** (`npm run eval:volume`, results in `eval/volume.md` and `eval/volume.svg`). At 20x logs (~4,250 lines), pasting raw logs into Gemini (B1) needs ~122k tokens, gets cut to the newest lines, and loses the broken service's first error in 7 of 7 incidents that log one. Kaval sends the same ~2.5k-token evidence ledger at every volume and stays 14/14 (rule-based).
+3. **Durable audit log.** Upstash Redis is attached to the Vercel project (`KV_REST_API_URL`, `KV_REST_API_TOKEN`). Confirms, corrections, rejections, approvals and blocks now persist and are shared; the Audit log tab says "Saved to the team database".
+4. **Fixes.** Evidence tags no longer overlap long test names. The fix box header now reads Approved / Blocked / simulated run done. Earlier (13 Dec): the "Investigation not found" error on Approve is gone, and red/green/blue status colours were added.
+
+Still open: recorded fixtures from a real cluster, B3 human-baseline sessions.
 
 ## Where things stand
 
