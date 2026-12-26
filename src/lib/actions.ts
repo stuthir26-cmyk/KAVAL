@@ -26,6 +26,21 @@ export function proposeAction(service: string, cause: CauseType, t: Telemetry): 
     reversible: true,
   });
 
+  // Live clusters: the watcher recorded the exact revision and copy count before the change.
+  if (change?.kind === "scale" && change.from_replicas !== undefined) {
+    const n = Math.max(1, change.from_replicas);
+    const a = mk(`Scale ${service} back to ${n} cop${n === 1 ? "y" : "ies"}`, `scale ${dep} --replicas=${n}`, `- replicas: ${change.to_replicas ?? 0}\n+ replicas: ${n}`);
+    return { ...a, target: { namespace: NS, deployment: service, replicas: change.to_replicas } };
+  }
+  if (change && change.from_revision !== undefined && change.kind !== "chaos") {
+    const a = mk(
+      `Undo ${service} to revision ${change.from_revision}, before this change`,
+      `rollout undo ${dep} --to-revision=${change.from_revision}`,
+      `- ${change.detail}\n+ ${change.previous ?? `revision ${change.from_revision}`}`,
+      change.kind === "resources" ? "medium" : "low",
+    );
+    return { ...a, target: { namespace: NS, deployment: service, revision: change.to_revision } };
+  }
   if (change?.kind === "chaos") {
     const c = chaosName(change.detail);
     if (c) return mk(`Remove the injected ${c.kind} "${c.name}"`, `delete ${c.kind} ${c.name}`, `- ${change.detail}`);
@@ -62,6 +77,7 @@ export function proposeAction(service: string, cause: CauseType, t: Telemetry): 
 
 const ALLOWED: RegExp[] = [
   /^kubectl rollout (undo|restart) deployment\/[a-z0-9-]+ -n [a-z0-9-]+$/,
+  /^kubectl rollout undo deployment\/[a-z0-9-]+ --to-revision=[1-9]\d{0,5} -n [a-z0-9-]+$/,
   /^kubectl set env deployment\/[a-z0-9-]+ [A-Z0-9_]+(=[\w.:\-/]+|-) -n [a-z0-9-]+$/,
   /^kubectl set resources deployment\/[a-z0-9-]+ --limits=memory=\d+(Mi|Gi) -n [a-z0-9-]+$/,
   /^kubectl scale deployment\/[a-z0-9-]+ --replicas=[1-9]\d? -n [a-z0-9-]+$/,
@@ -81,16 +97,32 @@ export function checkPolicy(cmd: string): { ok: boolean; reason: string } {
 
 // Serverless hosts (Vercel) run each request on whichever instance is free, so the
 // secret must be the same on every instance. KAVAL_SECRET is preferred; otherwise we
-// derive one from the deployment's own server-side settings.
+// derive one from the deployment's own server-side settings. Live mode (a real cluster)
+// refuses to run without KAVAL_SECRET, because the derived one could be worked out.
 const SECRET =
   process.env.KAVAL_SECRET ||
   createHash("sha256")
     .update(`kaval|${process.env.GEMINI_API_KEY ?? ""}|${process.env.VERCEL_PROJECT_ID ?? ""}`)
     .digest("hex");
 
+export function isLiveMode(): boolean {
+  return process.env.KAVAL_LIVE === "true";
+}
+
+/** Why live mode cannot run, or null when it can. */
+export function liveModeProblem(): string | null {
+  if (!isLiveMode()) return null;
+  if (!process.env.KAVAL_SECRET || process.env.KAVAL_SECRET.length < 32) return "Live mode needs KAVAL_SECRET (32+ characters). Kaval will not change the cluster without it.";
+  return null;
+}
+
+export function sign(text: string): string {
+  return createHmac("sha256", SECRET).update(text).digest("hex");
+}
+
 /** Signs the action Kaval proposed, so any server instance can check it later. */
 export function proposalSig(investigationId: string, a: Pick<ProposedAction, "id" | "apply_command">): string {
-  return createHmac("sha256", SECRET).update(`proposal|${investigationId}|${a.id}|${a.apply_command}`).digest("hex").slice(0, 32);
+  return sign(`proposal|${investigationId}|${a.id}|${a.apply_command}`).slice(0, 32);
 }
 
 /** True when this exact action is the one Kaval proposed for this investigation. */
@@ -98,11 +130,33 @@ export function isProposed(investigationId: string, a: ProposedAction | undefine
   return !!a?.sig && proposalSig(investigationId, a) === a.sig;
 }
 
-export function approvalToken(investigationId: string, actionId: string, command: string): string {
-  return createHmac("sha256", SECRET).update(`${investigationId}|${actionId}|${command}`).digest("hex").slice(0, 32);
+export const APPROVAL_TTL_MS = 10 * 60 * 1000;
+
+const g = globalThis as unknown as { __kavalUsedApprovals?: Map<string, number> };
+const used = (g.__kavalUsedApprovals ??= new Map<string, number>());
+
+/** An approval is valid for 10 minutes and can be used once. Format: "<expiry ms>.<signature>". */
+export function approvalToken(investigationId: string, actionId: string, command: string, now = Date.now()): string {
+  const exp = now + APPROVAL_TTL_MS;
+  return `${exp}.${sign(`${investigationId}|${actionId}|${command}|${exp}`).slice(0, 32)}`;
 }
 
+export type ApprovalCheck = "ok" | "missing" | "invalid" | "expired" | "used";
+
+export function checkApproval(investigationId: string, actionId: string, command: string, token: string | undefined, opts: { consume?: boolean; now?: number } = {}): ApprovalCheck {
+  if (!token) return "missing";
+  const now = opts.now ?? Date.now();
+  const [expRaw, sig] = token.split(".");
+  const exp = Number(expRaw);
+  if (!sig || !Number.isFinite(exp) || sign(`${investigationId}|${actionId}|${command}|${exp}`).slice(0, 32) !== sig) return "invalid";
+  if (exp < now) return "expired";
+  for (const [k, e] of used) if (e < now) used.delete(k);
+  if (used.has(token)) return "used";
+  if (opts.consume !== false) used.set(token, exp);
+  return "ok";
+}
+
+/** True only for a valid, unexpired approval that has not been used; using it here spends it. */
 export function verifyApproval(investigationId: string, actionId: string, command: string, token: string | undefined): boolean {
-  if (!token) return false;
-  return approvalToken(investigationId, actionId, command) === token;
+  return checkApproval(investigationId, actionId, command, token) === "ok";
 }

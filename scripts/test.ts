@@ -172,6 +172,11 @@ async function runCase(name: string, fn: () => Promise<void> | void) {
     assert.equal(verifyApproval("inv-1", "A-2", cmd, tok), false);
     assert.equal(verifyApproval("inv-2", "A-1", cmd, tok), false);
     assert.equal(verifyApproval("inv-1", "A-1", cmd, tok), true);
+    // Single use: the same approval is refused the second time.
+    assert.equal(verifyApproval("inv-1", "A-1", cmd, tok), false);
+    // Valid for 10 minutes only.
+    const old = approvalToken("inv-1", "A-1", cmd, Date.now() - 11 * 60 * 1000);
+    assert.equal(verifyApproval("inv-1", "A-1", cmd, old), false);
   });
 
   await run("5. Read-only get_trace tool: distinguishes root vs victim and produces valid citations", () => {

@@ -1,0 +1,323 @@
+/*
+ * Live-mode tests: one per problem in the finale plan, plus the change watcher, the fix
+ * it proposes, and the safety rules around applying it. No cluster needed: a small mock
+ * Prometheus/OpenSearch/Jaeger server stands in for the shop's monitoring.
+ * Run: npm run test:live
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { collectLiveTelemetry, OTEL_SERVICES, parseOpenSearchHit, promBatchQueries, splitByService, matchService, jaegerSpans } from "../src/lib/sources/live";
+import { serviceOfObject } from "../src/lib/live/k8s";
+import { diffSnaps, podEvents, snapOf, type DeploySnap } from "../src/lib/live/watcher";
+import { investigate } from "../src/lib/investigate";
+import { checkPolicy, proposeAction } from "../src/lib/actions";
+import { analyse } from "../src/lib/analysis";
+import type { Telemetry } from "../src/lib/types";
+
+const SERVICES = [...OTEL_SERVICES];
+const STEP = 15;
+const POINTS = 40;
+const FAULT = 30; // the fault starts at step 30 (7.5 minutes in), after the 6-minute baseline
+
+type Val = (svc: string, i: number) => number | null;
+interface Shape {
+  error: Val;
+  available?: Val;
+  p95?: Val;
+}
+
+let failed = 0;
+async function run(name: string, fn: () => Promise<void> | void) {
+  try {
+    await fn();
+    console.log(`PASS  ${name}`);
+  } catch (e) {
+    failed++;
+    console.error(`FAIL  ${name}\n`, e);
+  }
+}
+
+/** A mock monitoring stack. Counts Prometheus requests so problem 8 can be checked. */
+async function mockStack(shape: Shape, endMs: number) {
+  const startMs = endMs - POINTS * STEP * 1000;
+  const at = (i: number) => (startMs + i * STEP * 1000) / 1000;
+  let promCalls = 0;
+  const series = (label: string, f: Val) =>
+    SERVICES.map((svc) => ({
+      metric: { [label]: svc },
+      values: Array.from({ length: POINTS }, (_, i) => [at(i), f(svc, i)] as [number, number | null])
+        .filter(([, v]) => v !== null)
+        .map(([t, v]) => [t, String(v)]),
+    })).filter((s) => s.values.length);
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://x");
+    res.setHeader("content-type", "application/json");
+    if (url.pathname === "/api/v1/query_range") {
+      promCalls++;
+      const q = url.searchParams.get("query") ?? "";
+      const label = q.match(/by \(([a-z_]+)/)?.[1] ?? "service_name";
+      let result: unknown[] = [];
+      if (q.includes("STATUS_CODE_ERROR")) result = series(label, shape.error);
+      else if (q.includes("histogram_quantile")) result = series(label, shape.p95 ?? ((s, i) => (shape.error(s, i) === null ? null : 20)));
+      else if (q.includes("k8s_deployment_available") && shape.available) result = series(label, shape.available);
+      res.end(JSON.stringify({ data: { result } }));
+      return;
+    }
+    if (url.pathname.endsWith("/_search")) {
+      // The shop's real field names (problem 4).
+      res.end(
+        JSON.stringify({
+          hits: {
+            hits: [
+              { _source: { "@timestamp": new Date((at(FAULT + 1) + 2) * 1000).toISOString(), body: "failed to charge card: could not connect to payment: connection refused", severity: { text: "Error" }, resource: { "service.name": "checkout" }, traceId: "abcdef0123456789abcdef0123456789" } },
+            ],
+          },
+        }),
+      );
+      return;
+    }
+    if (url.pathname === "/api/traces") {
+      const svc = url.searchParams.get("service");
+      if (svc !== "checkout") return void res.end(JSON.stringify({ data: [] }));
+      const t0 = (at(FAULT + 1) + 3) * 1e6;
+      res.end(
+        JSON.stringify({
+          data: [
+            {
+              traceID: "abcdef0123456789abcdef0123456789",
+              processes: { p1: { serviceName: "checkout" } },
+              spans: [
+                { spanID: "s1", operationName: "oteldemo.CheckoutService/PlaceOrder", startTime: t0, duration: 9000, references: [], processID: "p1", tags: [{ key: "otel.status_code", value: "ERROR" }] },
+                { spanID: "s2", operationName: "oteldemo.PaymentService/Charge", startTime: t0 + 1000, duration: 5000, references: [{ refType: "CHILD_OF", spanID: "s1" }], processID: "p1", tags: [{ key: "otel.status_code", value: "ERROR" }] },
+              ],
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end("{}");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as { port: number }).port;
+  return { url: `http://127.0.0.1:${port}`, close: () => server.close(), calls: () => promCalls };
+}
+
+async function liveWindow(shape: Shape): Promise<{ t: Telemetry; calls: number }> {
+  const endMs = Math.floor(Date.now() / 15000) * 15000;
+  const m = await mockStack(shape, endMs);
+  try {
+    const t = await collectLiveTelemetry({ endMs, stack: "otel", promUrl: m.url, opensearchUrl: m.url, jaegerUrl: m.url, includeK8sEvents: false });
+    return { t, calls: m.calls() };
+  } finally {
+    m.close();
+  }
+}
+
+const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i % 3)); // small noise, as in a real shop
+
+(async () => {
+  // Payment switched off (drill L2): payment sends no data at all; checkout and frontend fail.
+  const paymentOff: Shape = {
+    error: (svc, i) => (svc === "payment" ? (i >= FAULT ? null : 0) : svc === "checkout" && i >= FAULT + 1 ? 0.6 : svc === "frontend" && i >= FAULT + 2 ? 0.3 : healthy(svc, i)),
+    available: (svc, i) => (svc === "payment" && i >= FAULT ? 0 : 1),
+  };
+  // Wrong payment address on checkout (drill L1): payment is fine but gets no traffic.
+  const wrongAddress: Shape = {
+    error: (svc, i) => (svc === "payment" ? (i >= FAULT ? null : 0) : svc === "checkout" && i >= FAULT ? 0.6 : svc === "frontend" && i >= FAULT + 1 ? 0.3 : healthy(svc, i)),
+    available: () => 1,
+  };
+
+  await run("Problem 1: a healthy service with no error series counts as 0% errors, not missing", async () => {
+    const q = promBatchQueries("otel", "otel-demo").error_rate[0];
+    assert.match(q, /or \(sum by \(service_name\).*\* 0\)/, "error query must fall back to 0 for services with traffic");
+    // Mock Prometheus returns only zeros for healthy services; they must still have data.
+    const { t } = await liveWindow(paymentOff);
+    assert.ok(t.metrics["currency"]?.error_rate?.every((v) => v !== null), "currency should have a full error series");
+    const a = analyse(t);
+    assert.ok(!(a.onsets["currency"] ?? []).length, "healthy currency must have no onset");
+  });
+
+  await run("Problem 3: with payment switched off, Kaval names payment (no copies running), not checkout", async () => {
+    const { t } = await liveWindow(paymentOff);
+    const v = await investigate(t, { useGemini: false });
+    assert.equal(v.top?.service, "payment", `got ${v.top?.service}`);
+    assert.ok(v.evidence.some((e) => /no copies running/.test(e.text)), "expected the no-copies evidence");
+  });
+
+  await run("Problem 3, watcher started mid-window: copies known only from minute 7 still count", async () => {
+    const late: Shape = { ...paymentOff, available: (svc, i) => (i < FAULT - 2 ? null : svc === "payment" && i >= FAULT ? 0 : 1) };
+    const { t } = await liveWindow(late);
+    const v = await investigate(t, { useGemini: false });
+    assert.equal(v.top?.service, "payment", `got ${v.top?.service}`);
+  });
+
+  await run("Traffic drop is not a signal: wrong address on checkout blames checkout, not payment", async () => {
+    const { t } = await liveWindow(wrongAddress);
+    const a = analyse(t);
+    assert.ok(!(a.onsets["payment"] ?? []).some((o) => o.metric === "absent"), "payment must not get an 'absent' onset when its copies are running");
+    const v = await investigate(t, { useGemini: false });
+    assert.equal(v.top?.service, "checkout", `got ${v.top?.service}`);
+  });
+
+  await run("Problem 4: log lines in the shop's OpenSearch field names are read, with trace id", async () => {
+    const line = parseOpenSearchHit({ "@timestamp": "2026-12-27T10:00:00Z", body: "payment failed", severity: { text: "Error" }, resource: { "service.name": "checkout" }, traceId: "ABCDEF0123456789ABCDEF0123456789" }, SERVICES, "2026-12-27T09:00:00Z");
+    assert.deepEqual(line, { ts: "2026-12-27T10:00:00.000Z", service: "checkout", level: "ERROR", msg: "payment failed", trace_id: "abcdef0123456789abcdef0123456789" });
+    const flat = parseOpenSearchHit({ "@timestamp": "2026-12-27T10:00:00Z", Body: "slow", SeverityText: "WARN", Resource: { "service.name": "cart" } }, SERVICES, "x");
+    assert.equal(flat?.service, "cart");
+    assert.equal(flat?.level, "WARN");
+    const nested = parseOpenSearchHit({ time: "2026-12-27T10:00:00Z", body: "x", resource: { service: { name: "ad" } } }, SERVICES, "x");
+    assert.equal(nested?.service, "ad");
+    const { t } = await liveWindow(paymentOff);
+    assert.ok(t.logs.some((l) => l.service === "checkout" && l.level === "ERROR"), "the mock log line must be collected");
+  });
+
+  await run("Problem 5: restarts, CPU, memory and copies use the names this shop exports", () => {
+    const q = promBatchQueries("otel", "otel-demo");
+    assert.ok(q.mem_mb.some((x) => x.includes("container_memory_working_set_bytes") && x.includes("k8s_container_name")));
+    assert.ok(q.restarts.some((x) => x.includes("k8s_container_restarts")));
+    assert.ok(q.available.some((x) => x.includes("k8s_deployment_available")));
+    const m = splitByService([{ metric: { k8s_container_name: "cart" }, values: [[1, "64"]] }, { metric: { k8s_container_name: "otel-collector" }, values: [[1, "1"]] }], SERVICES);
+    assert.deepEqual([...m.keys()], ["cart"]);
+  });
+
+  await run("Problem 6: metrics are sent every 15 seconds and the live window is 10 minutes", async () => {
+    const overlay = readFileSync("deploy/finale/collector-config.yaml", "utf8");
+    assert.match(overlay, /metrics_flush_interval: 15s/);
+    const install = readFileSync("deploy/finale/install.sh", "utf8");
+    assert.match(install, /OTEL_METRIC_EXPORT_INTERVAL.*15000/);
+    const { t } = await liveWindow(paymentOff);
+    assert.equal(t.points * t.step_s, 600);
+    assert.ok(t.metrics["checkout"]?.error_rate?.filter((v) => v === null).length === 0, "no gaps at 15 s steps");
+  });
+
+  await run("Problem 7: services are matched exactly (valkey-cart is never cart)", () => {
+    assert.equal(serviceOfObject("valkey-cart-5d9c7b8f6-x2k4q", SERVICES), "valkey-cart");
+    assert.equal(serviceOfObject("cart-7c9f8d6b5-abcde", SERVICES), "cart");
+    assert.equal(serviceOfObject("valkey-cart-5d9c7b8f6", SERVICES), "valkey-cart");
+    assert.equal(matchService("valkey-cart", SERVICES), "valkey-cart");
+    assert.equal(matchService("cartographer", SERVICES), "cartographer");
+    const spans = jaegerSpans([{ traceID: "t", processes: { p: { serviceName: "valkey-cart" } }, spans: [{ spanID: "a", operationName: "GET", startTime: 0, duration: 1, references: [], processID: "p", tags: [] }] }], SERVICES, "cart");
+    assert.equal(spans[0].service, "valkey-cart");
+  });
+
+  await run("Problem 8: each metric is fetched for all services at once", async () => {
+    const { calls } = await liveWindow(paymentOff);
+    // 6 metrics (some try a second name) + 1 alerts query; never one per service.
+    assert.ok(calls <= 14, `expected batched queries, got ${calls} calls for ${SERVICES.length} services`);
+  });
+
+  // ---- change watcher (step 3)
+  const dep = (env: string, mem = "20Mi", replicas = 1, rev = 3) =>
+    snapOf({
+      metadata: { name: "checkout", namespace: "otel-demo", annotations: { "deployment.kubernetes.io/revision": String(rev) } },
+      spec: { replicas, template: { spec: { containers: [{ name: "checkout", image: "otel/demo:2.0.2-checkout", env: [{ name: "PAYMENT_ADDR", value: env }, { name: "API_TOKEN", value: "s3cret" }], resources: { limits: { memory: mem } } }] } } },
+      status: { availableReplicas: replicas },
+    });
+
+  await run("Watcher: a bad setting is recorded with old and new values and revisions", () => {
+    const a = dep("payment:8080");
+    const b = dep("payment-wrong:8080", "20Mi", 1, 4);
+    const ch = diffSnaps(a, b, "2026-12-27T10:00:00Z");
+    assert.equal(ch.length, 1);
+    assert.deepEqual(ch[0], { ts: "2026-12-27T10:00:00Z", service: "checkout", kind: "config", detail: "env PAYMENT_ADDR=payment-wrong:8080", previous: "PAYMENT_ADDR=payment:8080", from_revision: 3, to_revision: 4 });
+    assert.equal(a.env["checkout/API_TOKEN"], "(hidden)", "secret-looking values are never stored");
+  });
+
+  await run("Watcher: memory limit and copy-count changes are recorded", () => {
+    const mem = diffSnaps(dep("p"), dep("p", "8Mi", 1, 4), "t");
+    assert.equal(mem[0].kind, "resources");
+    assert.equal(mem[0].previous, "limits.memory=20Mi");
+    const scale = diffSnaps(dep("p"), dep("p", "20Mi", 0, 3), "t");
+    assert.deepEqual([scale[0].kind, scale[0].from_replicas, scale[0].to_replicas], ["scale", 1, 0]);
+  });
+
+  await run("Watcher: OOMKilled and crash loops become events on the exact service", () => {
+    const seen = new Set<string>();
+    const pods = [
+      { metadata: { name: "valkey-cart-5d9c7b8f6-x2k4q" }, status: { containerStatuses: [{ name: "valkey-cart", restartCount: 0, ready: true }] } },
+      { metadata: { name: "cart-7c9f8d6b5-abcde" }, status: { containerStatuses: [{ name: "cart", restartCount: 2, ready: false, lastState: { terminated: { reason: "OOMKilled", finishedAt: "2026-12-27T10:00:05Z" } }, state: { waiting: { reason: "CrashLoopBackOff" } } }] } },
+    ];
+    const ev = podEvents(pods, SERVICES, seen, "2026-12-27T10:00:10Z");
+    assert.deepEqual(ev.map((e) => `${e.service}:${e.reason}`), ["cart:OOMKilled", "cart:BackOff"]);
+    assert.equal(podEvents(pods, SERVICES, seen, "x").length, 0, "the same event is not recorded twice");
+  });
+
+  await run("Fix: undo to the exact earlier revision, or restore the copy count; both on the allowlist", () => {
+    const base: Telemetry = { start: "2026-12-27T10:00:00Z", step_s: 15, points: 40, services: ["checkout", "payment"], topology: {}, source: "test", metrics: {}, logs: [], spans: [], events: [], alerts: [], missing: [], changes: [] };
+    const undo = proposeAction("checkout", "bad_config", { ...base, changes: [{ ts: "2026-12-27T10:07:00Z", service: "checkout", kind: "config", detail: "env PAYMENT_ADDR=x", previous: "PAYMENT_ADDR=y", from_revision: 3, to_revision: 4 }] });
+    assert.match(undo!.apply_command, /^kubectl rollout undo deployment\/checkout --to-revision=3 -n /);
+    assert.equal(undo!.target?.revision, 4);
+    assert.ok(checkPolicy(undo!.apply_command).ok);
+    const scale = proposeAction("payment", "crash", { ...base, changes: [{ ts: "2026-12-27T10:07:00Z", service: "payment", kind: "scale", detail: "replicas=0", previous: "replicas=1", from_replicas: 1, to_replicas: 0 }] });
+    assert.match(scale!.apply_command, /^kubectl scale deployment\/payment --replicas=1 -n /);
+    assert.ok(checkPolicy(scale!.apply_command).ok);
+    assert.equal(checkPolicy("kubectl rollout undo deployment/checkout --to-revision=3; rm -rf / -n otel-demo").ok, false);
+    assert.equal(checkPolicy("kubectl delete deployment/checkout -n otel-demo").ok, false);
+  });
+
+  await run("Fix: a code fault with no recorded change gets no fix (drill L5)", () => {
+    const t: Telemetry = { start: "2026-12-27T10:00:00Z", step_s: 15, points: 40, services: ["payment"], topology: {}, source: "test", metrics: {}, logs: [], spans: [], events: [], alerts: [], missing: [], changes: [] };
+    assert.equal(proposeAction("payment", "other", t), null);
+    assert.equal(proposeAction("payment", "bad_config", t), null);
+  });
+
+  // ---- sign-in, alerts and the incident loop (steps 4 to 6)
+  await run("Sign-in: named codes, signed session, a viewer cannot approve", async () => {
+    process.env.KAVAL_ACCESS_CODES = "Stuthi:approver:a1b2c3d4,Judge:viewer:e5f6a7b8";
+    const { personForCode, sessionValue, personFromValue, sessionCookie } = await import("../src/lib/live/auth");
+    const { signedIn } = await import("../src/lib/live/http");
+    assert.equal(personForCode("nope"), null);
+    const judge = personForCode("e5f6a7b8")!;
+    assert.deepEqual(judge, { name: "Judge", role: "viewer" });
+    const cookie = sessionCookie(judge).split(";")[0];
+    const asJudge = new Request("http://x", { headers: { cookie } });
+    const r = signedIn(asJudge, "approver");
+    assert.ok("error" in r && r.error.status === 403, "viewer must be refused");
+    const forged = sessionValue({ name: "Judge", role: "approver" }).replace(/\.[^.]+$/, ".0000");
+    assert.equal(personFromValue(forged), null, "a tampered session is refused");
+    const stuthi = signedIn(new Request("http://x", { headers: { cookie: sessionCookie(personForCode("a1b2c3d4")).split(";")[0] } }), "approver");
+    assert.ok("person" in stuthi && stuthi.person.name === "Stuthi");
+  });
+
+  await run("Alerts: repeat alerts fold into one open incident; approval needs the incident to be ready", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    process.env.KAVAL_DATA_DIR = mkdtempSync(`${tmpdir()}/kaval-live-`);
+    process.env.KAVAL_INVESTIGATE_DELAY_S = "3600"; // no investigation in this test
+    process.env.KAVAL_LIVE = "true";
+    const { receiveAlerts, approveIncident } = await import("../src/lib/live/incidents");
+    const fire = (name: string, svc: string) => ({ status: "firing", labels: { alertname: name, service_name: svc }, startsAt: new Date().toISOString() });
+    const a = await receiveAlerts({ alerts: [fire("HighErrorRate", "checkout")] });
+    const b = await receiveAlerts({ alerts: [fire("HighErrorRate", "checkout"), fire("HighErrorRate", "frontend")] });
+    assert.equal(a.folded, false);
+    assert.equal(b.folded, true);
+    assert.equal(a.incident!.id, b.incident!.id, "one outage, one incident");
+    assert.equal(b.incident!.alerts.length, 2);
+    assert.equal(b.incident!.alerts[0].count, 2);
+    assert.equal(b.incident!.state, "open");
+    process.env.KAVAL_SECRET = "short";
+    const noSecret = await approveIncident(a.incident!.id, "Stuthi");
+    assert.ok(!noSecret.ok && noSecret.status === 503, "live mode refuses to act without a real KAVAL_SECRET");
+  });
+
+  await run("Approvals expire after 10 minutes and work once", async () => {
+    const { approvalToken, checkApproval } = await import("../src/lib/actions");
+    const cmd = "kubectl scale deployment/payment --replicas=1 -n otel-demo";
+    const tok = approvalToken("inv-9", "A-9", cmd);
+    assert.equal(checkApproval("inv-9", "A-9", cmd, tok), "ok");
+    assert.equal(checkApproval("inv-9", "A-9", cmd, tok), "used");
+    assert.equal(checkApproval("inv-9", "A-9", cmd, approvalToken("inv-9", "A-9", cmd, Date.now() - 601_000)), "expired");
+  });
+
+  // keep the type import used
+  void (null as unknown as DeploySnap);
+
+  if (failed) {
+    console.error(`\n${failed} live test(s) failed.`);
+    process.exit(1);
+  }
+  console.log("\nAll live-mode tests passed.");
+})();

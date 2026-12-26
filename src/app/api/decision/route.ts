@@ -1,3 +1,4 @@
+import { personFromRequest } from "@/lib/live/auth";
 import { appendAudit } from "@/lib/store";
 
 // The engineer confirms, corrects or rejects the diagnosis. Every decision is audited.
@@ -16,6 +17,6 @@ export async function POST(req: Request) {
       : b.decision === "confirm"
         ? `Confirmed ${b.top ?? "diagnosis"}. ${note}`
         : `Rejected ${b.top ?? "diagnosis"}. ${note}`;
-  const entry = await appendAudit({ investigation_id: b.investigation_id, actor: String(b.actor ?? "on-call engineer").slice(0, 60), kind: "diagnosis", decision: b.decision, detail: detail.trim(), service: b.decision === "correct" ? b.corrected_service : b.decision === "confirm" ? b.top : undefined, scenario_id: b.scenario_id ? String(b.scenario_id).slice(0, 40) : undefined });
+  const entry = await appendAudit({ investigation_id: b.investigation_id, actor: personFromRequest(req)?.name ?? String(b.actor ?? "on-call engineer").slice(0, 60), kind: "diagnosis", decision: b.decision, detail: detail.trim(), service: b.decision === "correct" ? b.corrected_service : b.decision === "confirm" ? b.top : undefined, scenario_id: b.scenario_id ? String(b.scenario_id).slice(0, 40) : undefined });
   return Response.json(entry);
 }

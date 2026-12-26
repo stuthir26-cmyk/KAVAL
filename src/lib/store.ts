@@ -6,11 +6,11 @@
 // temporary. The browser also keeps its own copy of audit entries, so the demo never shows
 // an empty log either way.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AuditEntry, Verdict } from "./types";
 
-const DIR = process.env.KAVAL_DATA_DIR || (process.env.VERCEL ? "/tmp/kaval" : join(process.cwd(), ".kaval"));
+const dataDir = () => process.env.KAVAL_DATA_DIR || (process.env.VERCEL ? "/tmp/kaval" : join(process.cwd(), ".kaval"));
 const AUDIT_KEY = "kaval:audit";
 const HISTORY_KEY = "kaval:history";
 const KEEP = 2000;
@@ -72,12 +72,12 @@ async function rangeJson<T>(key: string, limit: number): Promise<T[] | null> {
 // ---- local files (fallback)
 
 function ensure() {
-  if (!existsSync(DIR)) mkdirSync(DIR, { recursive: true });
+  if (!existsSync(dataDir())) mkdirSync(dataDir(), { recursive: true });
 }
 function appendLine(file: string, value: unknown): boolean {
   try {
     ensure();
-    appendFileSync(join(DIR, file), JSON.stringify(value) + "\n");
+    appendFileSync(join(dataDir(), file), JSON.stringify(value) + "\n");
     return true;
   } catch {
     return false;
@@ -85,7 +85,7 @@ function appendLine(file: string, value: unknown): boolean {
 }
 function readLines<T>(file: string, limit: number): T[] {
   try {
-    const p = join(DIR, file);
+    const p = join(dataDir(), file);
     if (!existsSync(p)) return [];
     return readFileSync(p, "utf8")
       .trim()
@@ -107,12 +107,64 @@ const memAudit = (g.__kavalAudit ??= []);
 
 export async function saveInvestigation(v: Verdict): Promise<void> {
   investigations.set(v.investigation_id, v);
+  // Keep the full verdict and evidence, not just a summary, so a restart loses nothing.
+  if (process.env.KAVAL_LIVE === "true" || redisConfig()) await saveDoc(`inv:${v.investigation_id}`, v);
   const row: HistoryRow = { id: v.investigation_id, scenario: v.scenario_id, top: v.top, confidence: v.confidence, mode: v.mode, at: v.created_at };
   if (!(await pushJson(HISTORY_KEY, row))) appendLine("history.jsonl", row);
 }
 
 export function getInvestigation(id: string): Verdict | undefined {
   return investigations.get(id);
+}
+
+/** Memory first, then the durable copy. */
+export async function loadInvestigation(id: string): Promise<Verdict | undefined> {
+  const v = investigations.get(id) ?? (await loadDoc<Verdict>(`inv:${id}`)) ?? undefined;
+  if (v) investigations.set(id, v);
+  return v;
+}
+
+// ---- whole documents (live incidents, change history, full verdicts)
+
+const safeName = (name: string) => name.replace(/[^a-zA-Z0-9_.-]/g, "_");
+
+/** Saves one JSON document under `name`. Redis if configured, else a file written atomically. */
+export async function saveDoc(name: string, value: unknown): Promise<boolean> {
+  const json = JSON.stringify(value);
+  if (redisConfig()) {
+    try {
+      await redis([["SET", `kaval:doc:${name}`, json]]);
+      return true;
+    } catch {
+      /* fall through to the file */
+    }
+  }
+  try {
+    ensure();
+    const file = join(dataDir(), `${safeName(name)}.json`);
+    writeFileSync(`${file}.tmp`, json);
+    renameSync(`${file}.tmp`, file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadDoc<T>(name: string): Promise<T | null> {
+  if (redisConfig()) {
+    try {
+      const [raw] = await redis([["GET", `kaval:doc:${name}`]]);
+      if (typeof raw === "string") return JSON.parse(raw) as T;
+    } catch {
+      /* fall through */
+    }
+  }
+  try {
+    const file = join(dataDir(), `${safeName(name)}.json`);
+    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function appendAudit(e: Omit<AuditEntry, "ts">): Promise<AuditEntry> {

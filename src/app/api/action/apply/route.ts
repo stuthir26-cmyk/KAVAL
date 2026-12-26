@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { appendAudit, getInvestigation } from "@/lib/store";
+import { appendAudit, loadInvestigation } from "@/lib/store";
 import { checkPolicy, isProposed, verifyApproval } from "@/lib/actions";
 import type { ProposedAction } from "@/lib/types";
+import { signedIn } from "@/lib/live/http";
 
 const run = promisify(execFile);
 
@@ -13,12 +14,16 @@ export async function POST(req: Request) {
   const b = await req.json().catch(() => null);
   const action: ProposedAction | undefined = b?.action;
   if (!b?.investigation_id || !action?.apply_command) return Response.json({ error: "Need investigation_id and action." }, { status: 400 });
+  if (process.env.KAVAL_LIVE === "true") {
+    const s = signedIn(req, "approver");
+    if ("error" in s) return s.error;
+  }
 
   if (!verifyApproval(b.investigation_id, action.id, action.apply_command, b.token)) {
     await appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `No valid approval for: ${action.apply_command}` });
     return Response.json({ error: "Refused: this action has not been approved by an engineer." }, { status: 403 });
   }
-  const stored = getInvestigation(b.investigation_id)?.action;
+  const stored = (await loadInvestigation(b.investigation_id))?.action;
   const proposed = stored
     ? stored.id === action.id && stored.apply_command === action.apply_command
     : isProposed(b.investigation_id, action);

@@ -7,11 +7,14 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx scripts/test.ts",
+    "test": "tsx scripts/test.ts && tsx scripts/test-live.ts",
+    "test:live": "tsx scripts/test-live.ts",
     "eval": "tsx scripts/eval.ts",
     "eval:scale": "tsx scripts/scale-eval.ts",
     "fixtures": "tsx scripts/gen-fixtures.ts",
-    "eval:volume": "tsx scripts/volume-eval.ts"
+    "eval:volume": "tsx scripts/volume-eval.ts",
+    "eval:live": "tsx scripts/live-eval.ts",
+    "drills": "tsx drills/runner.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

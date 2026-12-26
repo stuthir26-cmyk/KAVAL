@@ -1,4 +1,4 @@
-import { appendAudit, getInvestigation, readAudit } from "@/lib/store";
+import { appendAudit, loadInvestigation, readAudit } from "@/lib/store";
 import { buildPostmortemDraft } from "@/lib/postmortem";
 import type { AuditEntry, Verdict } from "@/lib/types";
 
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     return Response.json({ entry });
   }
 
-  const verdict: Verdict | undefined = b.verdict ?? getInvestigation(String(b.investigation_id));
+  const verdict: Verdict | undefined = b.verdict ?? (await loadInvestigation(String(b.investigation_id)));
   if (!verdict) {
     return Response.json({ error: "Investigation not found." }, { status: 404 });
   }
