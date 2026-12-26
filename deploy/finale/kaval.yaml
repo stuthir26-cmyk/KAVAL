@@ -1,0 +1,133 @@
+# Kaval inside the cluster, with a restricted account.
+# Kaval may read the shop's status and change the shop's Deployments (undo, scale).
+# It may not delete anything, read Secrets or ConfigMaps, or touch any other namespace.
+# The cluster enforces this, not just Kaval's own allowlist.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kaval
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kaval
+  namespace: kaval
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kaval
+  namespace: otel-demo
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    verbs: [get, patch, update]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kaval
+  namespace: otel-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kaval
+subjects:
+  - kind: ServiceAccount
+    name: kaval
+    namespace: kaval
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kaval-data
+  namespace: kaval
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 256Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kaval
+  namespace: kaval
+  labels:
+    app.kubernetes.io/name: kaval
+spec:
+  replicas: 1 # one copy: the watcher and incident loop run inside it
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kaval
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kaval
+    spec:
+      serviceAccountName: kaval
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+      containers:
+        - name: kaval
+          image: kaval:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - { name: KAVAL_LIVE, value: "true" }
+            - { name: KAVAL_NAMESPACE, value: otel-demo }
+            - { name: KAVAL_STACK, value: otel }
+            - { name: KAVAL_DATA_DIR, value: /data }
+            - { name: PROM_URL, value: "http://prometheus.otel-demo:9090" }
+            - { name: OPENSEARCH_URL, value: "http://opensearch.otel-demo:9200" }
+            - { name: OPENSEARCH_INDEX, value: otel }
+            - { name: JAEGER_URL, value: "http://jaeger-query.otel-demo:16686/jaeger/ui" }
+            - { name: GEMINI_MODEL, value: gemini-3.5-flash-lite }
+            # Where judges open the shop's own dashboards (through frontend-proxy).
+            - { name: KAVAL_SHOP_URL, value: "http://localhost:8080" }
+          envFrom:
+            - secretRef:
+                name: kaval-secrets # KAVAL_SECRET, KAVAL_WEBHOOK_TOKEN, KAVAL_ACCESS_CODES, GEMINI_API_KEY
+          resources:
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: kaval-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kaval
+  namespace: kaval
+spec:
+  selector:
+    app.kubernetes.io/name: kaval
+  ports:
+    - port: 3000
+      targetPort: 3000

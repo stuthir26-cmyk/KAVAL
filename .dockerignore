@@ -1,0 +1,7 @@
+node_modules
+.next
+.git
+.kaval
+.env*
+eval/gemini
+*.log

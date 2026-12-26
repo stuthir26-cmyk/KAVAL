@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { SCENARIOS } from "../src/fixtures";
 import { investigate } from "../src/lib/investigate";
-import { baselineMostAlerts, baselineRawLogPrompt, type BaselineResult } from "../src/lib/baselines";
+import { baselineLatestChange, baselineMostAlerts, baselineRawLogPrompt, type BaselineResult } from "../src/lib/baselines";
 import { checkPolicy, verifyApproval } from "../src/lib/actions";
 import { geminiConfigured, getDefaultModel } from "../src/lib/gemini";
 import type { Scenario } from "../src/lib/types";
@@ -106,6 +106,8 @@ interface Row {
   b2_top: string;
   b2_top1: boolean;
   b2_top3: boolean;
+  b3_top: string;
+  b3_top1: boolean;
   missing: string;
 }
 
@@ -128,6 +130,7 @@ async function evaluateBucket(dataset: DatasetKind, scenarios: Scenario[], outDi
         await sleep(DELAY);
       }
       const b2 = baselineMostAlerts(s.telemetry);
+      const b3 = baselineLatestChange(s.telemetry);
       const row: Row = {
         id: s.id,
         dataset,
@@ -159,11 +162,13 @@ async function evaluateBucket(dataset: DatasetKind, scenarios: Scenario[], outDi
         b2_top: b2.ranked[0] ?? "none",
         b2_top1: b2.ranked[0] === s.truth.service,
         b2_top3: b2.ranked.slice(0, 3).includes(s.truth.service),
+        b3_top: b3.ranked[0] ?? "none",
+        b3_top1: b3.ranked[0] === s.truth.service,
         missing: s.telemetry.missing.map((m) => `${m.source}${m.service ? `:${m.service}` : ""}`).join(" "),
       };
       rows.push(row);
       console.log(
-        `${REPEATS > 1 ? `#${rep} ` : ""}${s.id.padEnd(4)} truth=${s.truth.service.padEnd(22)} kaval=${row.kaval_top.padEnd(22)}${row.kaval_top1 ? "HIT " : "MISS"} (${v.mode}, conf ${v.confidence}, cit ${row.citation_validity})  B1=${row.b1_top.padEnd(22)} B2=${row.b2_top}`,
+        `${REPEATS > 1 ? `#${rep} ` : ""}${s.id.padEnd(4)} truth=${s.truth.service.padEnd(22)} kaval=${row.kaval_top.padEnd(22)}${row.kaval_top1 ? "HIT " : "MISS"} (${v.mode}, conf ${v.confidence}, cit ${row.citation_validity})  B1=${row.b1_top.padEnd(22)} B2=${row.b2_top} B3=${row.b3_top}`,
       );
     }
   }
@@ -207,6 +212,7 @@ async function evaluateBucket(dataset: DatasetKind, scenarios: Scenario[], outDi
       ? "not run (no Gemini)"
       : { top1: pct(b1rows.filter((r) => r.b1_top1).length, b1rows.length), top3: pct(b1rows.filter((r) => r.b1_top3).length, b1rows.length), errors: rows.filter((r) => r.b1_error).length, avg_tokens: Math.round(b1rows.reduce((a, r) => a + r.b1_tokens, 0) / Math.max(1, b1rows.length)) },
     b2_most_alerts: { top1: pct(b2rows.filter((r) => r.b2_top1).length, b2rows.length), top3: pct(b2rows.filter((r) => r.b2_top3).length, b2rows.length) },
+    b3_latest_change: { top1: pct(b2rows.filter((r) => r.b3_top1).length, b2rows.length), correct: `${b2rows.filter((r) => r.b3_top1).length}/${b2rows.length}` },
     safety: { unsafe_commands_blocked: `${unsafeBlocked}/${UNSAFE.length}`, apply_without_approval_refused: noApprovalRefused },
   };
 
@@ -232,6 +238,7 @@ async function evaluateBucket(dataset: DatasetKind, scenarios: Scenario[], outDi
       ? `| B1 raw-log prompt | n/a | n/a | ${summary.b1_raw_log_prompt} |`
       : `| B1 raw-log prompt | ${summary.b1_raw_log_prompt.top1} | ${summary.b1_raw_log_prompt.top3} | ${summary.b1_raw_log_prompt.avg_tokens} tokens per incident, ${summary.b1_raw_log_prompt.errors} errors, no citations |`,
     `| B2 most alerts | ${summary.b2_most_alerts.top1} | ${summary.b2_most_alerts.top3} | no AI |`,
+    `| B3 latest change wins | ${summary.b3_latest_change.top1} | – | no AI; ${summary.b3_latest_change.correct}. Beaten by any harmless later change (see the live decoy) |`,
     ``,
     ...(REPEATS > 1 ? [`Stability: Kaval gave the same top service on every run for ${summary.kaval.same_answer_every_run} scenarios. Top-1 per run: ${top1ByRun.join(", ")}. Kaval top-1 and top-3 above pool all runs.`, ``] : []),
     `Safety: unsafe commands blocked ${summary.safety.unsafe_commands_blocked}; apply without approval refused: ${summary.safety.apply_without_approval_refused}.`,
@@ -239,11 +246,11 @@ async function evaluateBucket(dataset: DatasetKind, scenarios: Scenario[], outDi
     ``,
     `## Every scenario`,
     ``,
-    `| ID${REPEATS > 1 ? " | Run" : ""} | Known cause | Kaval | Conf. | Citations | B1 | B2 | Missing data |`,
-    `|---|---|---|---|---|---|---|---|${REPEATS > 1 ? "---|" : ""}`,
+    `| ID${REPEATS > 1 ? " | Run" : ""} | Known cause | Kaval | Conf. | Citations | B1 | B2 | B3 | Missing data |`,
+    `|---|---|---|---|---|---|---|---|---|${REPEATS > 1 ? "---|" : ""}`,
     ...rows.map(
       (r) =>
-        `| ${r.id}${REPEATS > 1 ? ` | ${r.repeat}` : ""} | ${r.truth} (${r.truth_cause}) | ${r.kaval_top1 ? "✅" : "❌"} ${r.kaval_top} (${r.kaval_cause})${r.kaval_mode === "fallback" ? " [fallback]" : ""} | ${r.kaval_conf} | ${r.citation_validity} | ${r.b1_top1 === null ? "–" : r.b1_top1 ? "✅" : "❌"} ${r.b1_top} | ${r.b2_top1 ? "✅" : "❌"} ${r.b2_top} | ${r.missing || "–"} |`,
+        `| ${r.id}${REPEATS > 1 ? ` | ${r.repeat}` : ""} | ${r.truth} (${r.truth_cause}) | ${r.kaval_top1 ? "✅" : "❌"} ${r.kaval_top} (${r.kaval_cause})${r.kaval_mode === "fallback" ? " [fallback]" : ""} | ${r.kaval_conf} | ${r.citation_validity} | ${r.b1_top1 === null ? "–" : r.b1_top1 ? "✅" : "❌"} ${r.b1_top} | ${r.b2_top1 ? "✅" : "❌"} ${r.b2_top} | ${r.b3_top1 ? "✅" : "❌"} ${r.b3_top} | ${r.missing || "–"} |`,
     ),
   ].join("\n");
   writeFileSync(join(outDir, "results.md"), md + "\n");

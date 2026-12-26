@@ -44,3 +44,8 @@ next-env.d.ts
 # kaval
 .kaval/
 .env.local
+
+# finale secrets and downloads
+deploy/finale/.secrets.env
+deploy/finale/access-codes.txt
+deploy/finale/vendor/

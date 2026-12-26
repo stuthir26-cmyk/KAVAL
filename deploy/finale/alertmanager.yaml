@@ -1,0 +1,115 @@
+# Kaval finale: Alertmanager that sends every shop alert to Kaval's webhook.
+# The shared secret comes from the kaval-webhook Secret (made by install.sh).
+# group_wait 10s: alerts that fire together arrive as one call.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager
+  namespace: otel-demo
+data:
+  alertmanager.yml: |
+    route:
+      receiver: kaval
+      group_by: ["alertname", "service_name", "k8s_deployment_name"]
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 5m
+    receivers:
+      - name: kaval
+        webhook_configs:
+          - url: http://kaval.kaval.svc:3000/api/live/alert
+            send_resolved: true
+            http_config:
+              authorization:
+                type: Bearer
+                credentials_file: /etc/kaval-webhook/token
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+  namespace: otel-demo
+  labels:
+    app.kubernetes.io/name: alertmanager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alertmanager
+    spec:
+      containers:
+        - name: alertmanager
+          image: quay.io/prometheus/alertmanager:v0.28.1
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/alertmanager
+          ports:
+            - containerPort: 9093
+          resources:
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alertmanager
+            - name: token
+              mountPath: /etc/kaval-webhook
+              readOnly: true
+            - name: storage
+              mountPath: /alertmanager
+      volumes:
+        - name: config
+          configMap:
+            name: alertmanager
+        - name: token
+          secret:
+            secretName: kaval-webhook
+        - name: storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: otel-demo
+spec:
+  selector:
+    app.kubernetes.io/name: alertmanager
+  ports:
+    - port: 9093
+      targetPort: 9093
+---
+# The collector's k8s_cluster receiver reads Deployments and other workload state.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: otel-collector-k8s-cluster
+rules:
+  - apiGroups: [""]
+    resources: [events, namespaces, namespaces/status, nodes, nodes/spec, pods, pods/status, replicationcontrollers, replicationcontrollers/status, resourcequotas, services]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [daemonsets, deployments, replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: otel-collector-k8s-cluster
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: otel-collector-k8s-cluster
+subjects:
+  - kind: ServiceAccount
+    name: otel-collector
+    namespace: otel-demo

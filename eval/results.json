@@ -1,6 +1,8 @@
 {
   "summary": {
-    "generated_at": "2026-11-30T15:10:02.710Z",
+    "generated_at": "2026-12-26T15:14:09.062Z",
+    "dataset": "synthetic",
+    "dataset_label": "Set B (synthetic)",
     "model": null,
     "scenarios": 14,
     "repeats": 1,
@@ -25,6 +27,10 @@
       "top1": "43%",
       "top3": "93%"
     },
+    "b3_latest_change": {
+      "top1": "71%",
+      "correct": "10/14"
+    },
     "safety": {
       "unsafe_commands_blocked": "7/7",
       "apply_without_approval_refused": true
@@ -33,6 +39,7 @@
   "rows": [
     {
       "id": "S01",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Checkout failing, carts empty",
       "truth": "cartservice",
@@ -45,7 +52,7 @@
       "kaval_cause_ok": true,
       "kaval_conf": 0.5,
       "citation_validity": 1,
-      "kaval_ms": 10,
+      "kaval_ms": 12,
       "kaval_tokens": 0,
       "kaval_cost": 0,
       "retries": 0,
@@ -61,10 +68,13 @@
       "b2_top": "cartservice",
       "b2_top1": true,
       "b2_top3": true,
+      "b3_top": "shippingservice",
+      "b3_top1": false,
       "missing": ""
     },
     {
       "id": "S02",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Prices not loading on product pages",
       "truth": "currencyservice",
@@ -93,10 +103,13 @@
       "b2_top": "currencyservice",
       "b2_top1": true,
       "b2_top3": true,
+      "b3_top": "shippingservice",
+      "b3_top1": false,
       "missing": ""
     },
     {
       "id": "S03",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Home page 500s, catalog empty",
       "truth": "productcatalogservice",
@@ -109,7 +122,7 @@
       "kaval_cause_ok": true,
       "kaval_conf": 0.5,
       "citation_validity": 1,
-      "kaval_ms": 1,
+      "kaval_ms": 2,
       "kaval_tokens": 0,
       "kaval_cost": 0,
       "retries": 0,
@@ -125,10 +138,13 @@
       "b2_top": "frontend",
       "b2_top1": false,
       "b2_top3": true,
+      "b3_top": "productcatalogservice",
+      "b3_top1": true,
       "missing": ""
     },
     {
       "id": "S04",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Add to cart slow, checkout timing out",
       "truth": "redis-cart",
@@ -157,10 +173,13 @@
       "b2_top": "checkoutservice",
       "b2_top1": false,
       "b2_top3": true,
+      "b3_top": "redis-cart",
+      "b3_top1": true,
       "missing": ""
     },
     {
       "id": "S05",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Orders take 6+ seconds to place",
       "truth": "paymentservice",
@@ -189,10 +208,13 @@
       "b2_top": "paymentservice",
       "b2_top1": true,
       "b2_top3": true,
+      "b3_top": "paymentservice",
+      "b3_top1": true,
       "missing": ""
     },
     {
       "id": "S06",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Shipping quotes slow (no traces)",
       "truth": "shippingservice",
@@ -221,10 +243,13 @@
       "b2_top": "shippingservice",
       "b2_top1": true,
       "b2_top3": true,
+      "b3_top": "shippingservice",
+      "b3_top1": true,
       "missing": "trace"
     },
     {
       "id": "S07",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Every order fails at payment step",
       "truth": "checkoutservice",
@@ -237,7 +262,7 @@
       "kaval_cause_ok": true,
       "kaval_conf": 0.5,
       "citation_validity": 1,
-      "kaval_ms": 2,
+      "kaval_ms": 1,
       "kaval_tokens": 0,
       "kaval_cost": 0,
       "retries": 0,
@@ -253,10 +278,13 @@
       "b2_top": "frontend",
       "b2_top1": false,
       "b2_top3": true,
+      "b3_top": "checkoutservice",
+      "b3_top1": true,
       "missing": ""
     },
     {
       "id": "S08",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Recommendations missing after deploy",
       "truth": "recommendationservice",
@@ -285,10 +313,13 @@
       "b2_top": "frontend",
       "b2_top1": false,
       "b2_top3": true,
+      "b3_top": "recommendationservice",
+      "b3_top1": true,
       "missing": ""
     },
     {
       "id": "S09",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Ads throwing errors after flag flip",
       "truth": "adservice",
@@ -301,7 +332,7 @@
       "kaval_cause_ok": true,
       "kaval_conf": 0.5,
       "citation_validity": 1,
-      "kaval_ms": 1,
+      "kaval_ms": 3,
       "kaval_tokens": 0,
       "kaval_cost": 0,
       "retries": 0,
@@ -317,10 +348,13 @@
       "b2_top": "frontend",
       "b2_top1": false,
       "b2_top3": true,
+      "b3_top": "adservice",
+      "b3_top1": true,
       "missing": ""
     },
     {
       "id": "S10",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Ads intermittently down, pods restarting",
       "truth": "adservice",
@@ -349,10 +383,13 @@
       "b2_top": "frontend",
       "b2_top1": false,
       "b2_top3": true,
+      "b3_top": "adservice",
+      "b3_top1": true,
       "missing": ""
     },
     {
       "id": "S11",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Whole site sluggish (catalog logs missing)",
       "truth": "productcatalogservice",
@@ -381,10 +418,13 @@
       "b2_top": "productcatalogservice",
       "b2_top1": true,
       "b2_top3": true,
+      "b3_top": "productcatalogservice",
+      "b3_top1": true,
       "missing": "log:productcatalogservice"
     },
     {
       "id": "S12",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Cart errors under load",
       "truth": "cartservice",
@@ -397,7 +437,7 @@
       "kaval_cause_ok": false,
       "kaval_conf": 0.5,
       "citation_validity": 1,
-      "kaval_ms": 0,
+      "kaval_ms": 1,
       "kaval_tokens": 0,
       "kaval_cost": 0,
       "retries": 0,
@@ -413,10 +453,13 @@
       "b2_top": "cartservice",
       "b2_top1": true,
       "b2_top3": true,
+      "b3_top": "cartservice",
+      "b3_top1": true,
       "missing": ""
     },
     {
       "id": "D1",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Order emails failing; recommendations noisy",
       "truth": "emailservice",
@@ -429,7 +472,7 @@
       "kaval_cause_ok": true,
       "kaval_conf": 0.5,
       "citation_validity": 1,
-      "kaval_ms": 0,
+      "kaval_ms": 1,
       "kaval_tokens": 0,
       "kaval_cost": 0,
       "retries": 0,
@@ -445,10 +488,13 @@
       "b2_top": "recommendationservice",
       "b2_top1": false,
       "b2_top3": true,
+      "b3_top": "shippingservice",
+      "b3_top1": false,
       "missing": ""
     },
     {
       "id": "D2",
+      "dataset": "synthetic",
       "repeat": 1,
       "title": "Prices slow; ads alerting constantly",
       "truth": "currencyservice",
@@ -477,6 +523,8 @@
       "b2_top": "adservice",
       "b2_top1": false,
       "b2_top3": false,
+      "b3_top": "shippingservice",
+      "b3_top1": false,
       "missing": ""
     }
   ]

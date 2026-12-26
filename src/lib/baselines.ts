@@ -4,13 +4,16 @@
 //    and it tends to blame the loudest service.
 // B2 "most alerts": the service with the most alert firings is the cause.
 //    Limitation: fails on cascades, where callers of the broken service alert more.
+// B3 "latest change wins": the service with the newest change before the first alert.
+//    A one-line rule a judge might suggest. Limitation: any harmless later change
+//    (the finale's email decoy) takes the blame.
 
 import type { Telemetry } from "./types";
 import { generateJson, newUsage, costUsd, type Usage } from "./gemini";
 import { redact } from "./redact";
 
 export interface BaselineResult {
-  name: "B1" | "B2";
+  name: "B1" | "B2" | "B3";
   ranked: string[];
   ok: boolean;
   error?: string;
@@ -29,6 +32,18 @@ export function baselineMostAlerts(t: Telemetry): BaselineResult {
     .sort((a, b) => b[1] - a[1])
     .map(([s]) => s);
   return { name: "B2", ranked, ok: true, prompt_tokens: 0, output_tokens: 0, est_cost_usd: 0, elapsed_ms: Date.now() - start };
+}
+
+export function baselineLatestChange(t: Telemetry): BaselineResult {
+  const start = Date.now();
+  const firstAlert = t.alerts.map((a) => Date.parse(a.ts)).sort((a, b) => a - b)[0] ?? Infinity;
+  const ranked = [...new Set(
+    t.changes
+      .filter((c) => !c.by_kaval && Date.parse(c.ts) <= firstAlert)
+      .sort((a, b) => b.ts.localeCompare(a.ts))
+      .map((c) => c.service),
+  )];
+  return { name: "B3", ranked, ok: true, prompt_tokens: 0, output_tokens: 0, est_cost_usd: 0, elapsed_ms: Date.now() - start };
 }
 
 const MAX_CHARS = Number(process.env.B1_MAX_CHARS ?? 60000); // keep inside free-tier request limits
