@@ -33,9 +33,8 @@ export function baselineMostAlerts(t: Telemetry): BaselineResult {
 
 const MAX_CHARS = Number(process.env.B1_MAX_CHARS ?? 60000); // keep inside free-tier request limits
 
-export async function baselineRawLogPrompt(t: Telemetry): Promise<BaselineResult> {
-  const start = Date.now();
-  const usage: Usage = newUsage();
+/** The exact B1 prompt: alerts + every log line, cut to the newest MAX_CHARS if too long. */
+export function b1Prompt(t: Telemetry): { prompt: string; truncated: boolean; full_chars: number } {
   const body =
     "ALERTS:\n" +
     t.alerts.map((a) => `${a.ts} ${a.severity} ${a.name} ${a.service}`).join("\n") +
@@ -43,6 +42,13 @@ export async function baselineRawLogPrompt(t: Telemetry): Promise<BaselineResult
     t.logs.map((l) => `${l.ts} ${l.service} ${l.level} ${redact(l.msg)}`).join("\n");
   const truncated = body.length > MAX_CHARS;
   const prompt = `${truncated ? body.slice(-MAX_CHARS) : body}\n\nWhich service is the root cause of this incident? Rank the 3 most likely services.`;
+  return { prompt, truncated, full_chars: body.length };
+}
+
+export async function baselineRawLogPrompt(t: Telemetry): Promise<BaselineResult> {
+  const start = Date.now();
+  const usage: Usage = newUsage();
+  const { prompt, truncated } = b1Prompt(t);
   try {
     const res = await generateJson<{ ranked: string[] }>({
       system: "You are an SRE assistant.",

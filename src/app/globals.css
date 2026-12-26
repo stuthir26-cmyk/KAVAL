@@ -1518,3 +1518,63 @@ textarea {
 .lane.first.answer .lane-bar {
   background: var(--accent);
 }
+.test .fn {
+  overflow-wrap: anywhere;
+}
+.audit-store {
+  margin: 0 0 var(--s4);
+}
+/* ---------- judge mode */
+.judge {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s4) var(--s6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.judge-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.judge-pick {
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+.judge-pick[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.judge-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 20px;
+}
+.judge-table th,
+.judge-table td {
+  text-align: left;
+  padding: var(--s2) var(--s3) var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.judge-table thead th {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+.judge-ok,
+.judge-bad {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-weight: 600;
+}
+.judge-ok {
+  color: var(--green);
+}
+.judge-bad {
+  color: var(--red);
+}

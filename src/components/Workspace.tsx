@@ -24,6 +24,7 @@ interface Health {
   model: string;
   apply_mode: "live" | "simulated";
   live_source?: { configured: boolean };
+  audit_store?: "database" | "temporary";
 }
 interface CaseState {
   verdict?: Verdict & { matched_reason?: string };
@@ -31,6 +32,7 @@ interface CaseState {
   diagnosis?: { decision: "confirm" | "correct" | "reject"; service?: string };
   action?: { decision: "approve" | "block"; token?: string; result?: string; error?: string };
   truth?: { service: string; cause_type: string; cause: string };
+  judge?: { guess: string; seconds: number };
 }
 
 const CAUSE_LABEL: Record<string, string> = {
@@ -85,6 +87,9 @@ export default function Workspace() {
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [judgeMode, setJudgeMode] = useState(false);
+  const judgeT0 = useRef<Record<string, number>>({});
+  const judgeGuess = useRef<Record<string, string>>({});
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -137,6 +142,10 @@ export default function Workspace() {
 
   const scenario = scenarios?.find((s) => s.id === selectedId) ?? null;
   const cs: CaseState = (selectedId && cases[selectedId]) || {};
+
+  useEffect(() => {
+    if (judgeMode && selectedId && !judgeT0.current[selectedId]) judgeT0.current[selectedId] = Date.now();
+  }, [judgeMode, selectedId]);
   const v = cs.verdict;
   const patch = (id: string, p: Partial<CaseState>) => setCases((c) => ({ ...c, [id]: { ...c[id], ...p } }));
 
@@ -147,7 +156,7 @@ export default function Workspace() {
     setElapsed(0);
     const t0 = Date.now();
     timer.current = setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 250);
-    setCases((c) => ({ ...c, [id]: {} }));
+    setCases((c) => ({ ...c, [id]: c[id]?.judge ? { judge: c[id].judge } : {} }));
     setEvidenceId(null);
     try {
       const verdict = await post<Verdict>("/api/investigate", {
@@ -157,6 +166,12 @@ export default function Workspace() {
         alert_text: alertText.trim() || undefined,
       });
       patch(id, { verdict, error: undefined });
+      if (cases[id]?.judge || judgeGuess.current[id]) {
+        fetch(`/api/scenarios/${id}`)
+          .then((r) => r.json())
+          .then((t) => patch(id, { truth: t.truth }))
+          .catch(() => {});
+      }
       const firstCited = verdict.claims.find((c) => c.verified)?.evidence_ids[0] ?? verdict.evidence[0]?.id ?? null;
       setEvidenceId(firstCited);
       setTab("evidence");
@@ -258,7 +273,13 @@ export default function Workspace() {
   const surviving = v?.hypotheses.filter((h) => h.status === "surviving") ?? [];
   const ruledOut = v?.hypotheses.filter((h) => h.status === "ruled_out") ?? [];
 
-  const switchesOn = (simulate429 ? 1 : 0) + (dropTraces ? 1 : 0);
+  const switchesOn = (simulate429 ? 1 : 0) + (dropTraces ? 1 : 0) + (judgeMode ? 1 : 0);
+  const pickGuess = (service: string) => {
+    if (!selectedId) return;
+    const t0 = judgeT0.current[selectedId] ?? Date.now();
+    judgeGuess.current[selectedId] = service;
+    patch(selectedId, { judge: { guess: service, seconds: Math.max(1, Math.round((Date.now() - t0) / 1000)) } });
+  };
   const aiText = health === null ? (healthError ? "AI status unknown" : "Checking AI") : health.gemini_configured ? `Gemini ${health.model}` : "AI off, rule-based only";
 
   return (
@@ -277,6 +298,14 @@ export default function Workspace() {
         <details className="menu">
           <summary className="btn btn-quiet">Demo{switchesOn ? ` (${switchesOn} on)` : ""}</summary>
           <div className="menu-pop">
+            <p className="t-label">Audience</p>
+            <label className="switch">
+              <input type="checkbox" checked={judgeMode} onChange={(e) => setJudgeMode(e.target.checked)} />
+              <span>
+                Judge mode
+                <small>You pick the broken service first, then race Kaval.</small>
+              </span>
+            </label>
             <p className="t-label">Failure switches</p>
             <label className="switch">
               <input type="checkbox" checked={simulate429} onChange={(e) => setSimulate429(e.target.checked)} />
@@ -415,6 +444,10 @@ export default function Workspace() {
                 </div>
               </header>
 
+              {judgeMode && !v && !loading && scenario.lanes && (
+                <JudgePick services={[...scenario.lanes.lanes.map((l) => l.service), ...scenario.lanes.quiet]} picked={cs.judge?.guess} onPick={pickGuess} scenarioId={scenario.id} />
+              )}
+
               {!v && !loading && (
                 <details className="paste">
                   <summary>Add the alert text you were paged with (optional)</summary>
@@ -454,6 +487,7 @@ export default function Workspace() {
 
               {v && !loading && (
                 <>
+                  {cs.judge && <JudgeResult judge={cs.judge} kaval={v.top?.service ?? null} kavalSeconds={v.stats.elapsed_ms / 1000} truth={cs.truth?.service} />}
                   {v.matched_reason && (
                     <div className="banner ok" role="status">
                       <IconPass />
@@ -573,7 +607,7 @@ export default function Workspace() {
                 </>
               )}
 
-              {scenario.lanes && <Lanes data={scenario.lanes} answer={v && !loading ? v.top?.service : null} />}
+              {scenario.lanes && !(judgeMode && !v) && <Lanes data={scenario.lanes} answer={v && !loading ? v.top?.service : null} />}
 
               {!v && !loading && (
                 <details className="how-wrap">
@@ -656,7 +690,19 @@ export default function Workspace() {
                         <h2 id="gate-h" className="t-title">
                           Proposed fix
                         </h2>
-                        <span className="muted t-small">Needs your approval</span>
+                        <span className="muted t-small">
+                          {!v.action
+                            ? "None proposed"
+                            : cs.action?.error
+                              ? "Not approved"
+                              : cs.action?.decision === "block"
+                                ? "Blocked by you"
+                                : cs.action?.result
+                                  ? "Approved · simulated run done"
+                                  : cs.action?.decision === "approve"
+                                    ? "Approved by you"
+                                    : "Needs your approval"}
+                        </span>
                       </div>
                       {!v.action ? (
                         <p className="muted t-small measure">No safe runbook step for this cause. Kaval only proposes reversible steps on its allowlist.</p>
@@ -756,6 +802,7 @@ export default function Workspace() {
           onTab={showTab}
           audit={audit}
           auditError={auditError}
+          auditStore={health?.audit_store}
           open={panelOpen}
           onClose={() => setPanelOpen(false)}
         />
@@ -1073,5 +1120,88 @@ function SlackPreviewBox({ v }: { v: Verdict }) {
         {card && <pre className="cmd">{card}</pre>}
       </div>
     </details>
+  );
+}
+
+function JudgePick({ services, picked, onPick, scenarioId }: { services: string[]; picked?: string; onPick: (s: string) => void; scenarioId: string }) {
+  return (
+    <section className="judge" aria-labelledby="judge-h">
+      <div className="section-head">
+        <h2 id="judge-h" className="t-title">
+          Your call first
+        </h2>
+        <span className="muted t-small">Judge mode · the chart stays hidden until Kaval answers</span>
+      </div>
+      <p className="muted t-small measure">
+        Read the page above and pick the service you think broke first. Then press Investigate {scenarioId} and see who was right.
+      </p>
+      <div className="judge-picks" role="radiogroup" aria-label="Your guess">
+        {services.map((s) => (
+          <button key={s} className="btn judge-pick" role="radio" aria-checked={picked === s} onClick={() => onPick(s)}>
+            {s}
+          </button>
+        ))}
+      </div>
+      {picked && (
+        <p className="t-small" role="status">
+          Locked in: <b className="mono">{picked}</b>. Now press Investigate.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function JudgeResult({ judge, kaval, kavalSeconds, truth }: { judge: { guess: string; seconds: number }; kaval: string | null; kavalSeconds: number; truth?: string }) {
+  const row = (who: string, pick: string | null, secs: string) => {
+    const right = truth ? pick === truth : null;
+    return (
+      <tr>
+        <th scope="row">{who}</th>
+        <td className="mono">{pick ?? "no answer"}</td>
+        <td className="num">{secs}</td>
+        <td>
+          {right === null ? (
+            <span className="muted">checking…</span>
+          ) : right ? (
+            <span className="judge-ok">
+              <IconPass /> Right
+            </span>
+          ) : (
+            <span className="judge-bad">
+              <IconFail /> Wrong
+            </span>
+          )}
+        </td>
+      </tr>
+    );
+  };
+  return (
+    <section className="judge enter" aria-labelledby="judge-r">
+      <div className="section-head">
+        <h2 id="judge-r" className="t-title">
+          You vs Kaval
+        </h2>
+        {truth && (
+          <span className="muted t-small">
+            Known cause (replay only): <span className="mono">{truth}</span>
+          </span>
+        )}
+      </div>
+      <table className="judge-table">
+        <thead>
+          <tr>
+            <th scope="col">Who</th>
+            <th scope="col">Picked</th>
+            <th scope="col">Time</th>
+            <th scope="col">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {row("You", judge.guess, `${judge.seconds} s`)}
+          {row("Kaval", kaval, kavalSeconds < 0.1 ? "under 0.1 s" : `${kavalSeconds.toFixed(1)} s`)}
+        </tbody>
+      </table>
+      <p className="muted t-small measure">Kaval also shows its proof below. Every claim links to the evidence it rests on.</p>
+    </section>
   );
 }

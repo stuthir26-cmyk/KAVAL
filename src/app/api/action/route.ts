@@ -22,14 +22,14 @@ export async function POST(req: Request) {
   }
   const actor = String(b.actor ?? "on-call engineer").slice(0, 60);
   if (b.decision === "block") {
-    const entry = appendAudit({ investigation_id: b.investigation_id, actor, kind: "action", decision: "block", detail: `Blocked: ${action.apply_command}. ${String(b.note ?? "").slice(0, 300)}`.trim() });
+    const entry = await appendAudit({ investigation_id: b.investigation_id, actor, kind: "action", decision: "block", detail: `Blocked: ${action.apply_command}. ${String(b.note ?? "").slice(0, 300)}`.trim() });
     return Response.json({ entry });
   }
   const policy = checkPolicy(action.apply_command);
   if (!policy.ok) {
-    const entry = appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `${policy.reason}: ${action.apply_command}` });
+    const entry = await appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `${policy.reason}: ${action.apply_command}` });
     return Response.json({ error: policy.reason, entry }, { status: 403 });
   }
-  const entry = appendAudit({ investigation_id: b.investigation_id, actor, kind: "action", decision: "approve", detail: `Approved: ${action.apply_command}` });
+  const entry = await appendAudit({ investigation_id: b.investigation_id, actor, kind: "action", decision: "approve", detail: `Approved: ${action.apply_command}` });
   return Response.json({ entry, token: approvalToken(b.investigation_id, action.id, action.apply_command) });
 }

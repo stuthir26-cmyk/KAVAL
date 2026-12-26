@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     }
     const actor = String(b.actor ?? "slack reviewer").slice(0, 60);
     if (b.decision === "block") {
-      const entry = appendAudit({
+      const entry = await appendAudit({
         investigation_id: String(b.investigation_id),
         actor,
         kind: "action",
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     }
     const policy = checkPolicy(action.apply_command);
     if (!policy.ok) {
-      const entry = appendAudit({
+      const entry = await appendAudit({
         investigation_id: String(b.investigation_id),
         actor: "policy",
         kind: "action",
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       });
       return Response.json({ error: policy.reason, entry }, { status: 403 });
     }
-    const entry = appendAudit({
+    const entry = await appendAudit({
       investigation_id: String(b.investigation_id),
       actor,
       kind: "action",

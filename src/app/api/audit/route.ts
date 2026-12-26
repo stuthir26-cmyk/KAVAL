@@ -4,5 +4,5 @@ import { readAudit, readHistory } from "@/lib/store";
 
 export async function GET() {
   await connection();
-  return Response.json({ audit: readAudit(), history: readHistory() });
+  return Response.json({ audit: await readAudit(), history: await readHistory() });
 }

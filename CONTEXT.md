@@ -2,7 +2,7 @@
 
 Read this first. It is the one-page brief for anyone joining the repo, human or AI assistant: what Kaval is, how the code fits together, how to run and ship it, and the rules the team works by. Details live in the files it links to.
 
-Last updated 23 Dec 2026.
+Last updated 26 Dec 2026.
 
 ## What Kaval is
 
@@ -43,7 +43,7 @@ If Gemini is missing, rate-limited (429), or times out, Kaval retries 3 times wi
 | `src/lib/investigate.ts`, `agent.ts`, `gemini.ts`, `tools.ts` | Gemini hypothesis tournament, tool-calling round, read-only test tools |
 | `src/lib/ledger.ts`, `validate.ts` | Evidence ledger and citation lock |
 | `src/lib/actions.ts` | Fix proposals, kubectl allowlist/denylist, HMAC proposal signatures and approval tokens |
-| `src/lib/store.ts` | Investigation history and audit log (files locally, per-instance `/tmp` on Vercel) |
+| `src/lib/store.ts` | Investigation history and audit log (Upstash Redis if configured, else files locally / per-instance `/tmp` on Vercel) |
 | `src/lib/baselines.ts` | B1 raw-log prompt and B2 most-alerts baselines |
 | `src/lib/redact.ts` | Strips keys, tokens, emails and card numbers before anything goes to Gemini |
 | `src/lib/sources/` | LiveSource adapters (Prometheus, Loki, OpenSearch, Jaeger, GCP) |
@@ -62,6 +62,7 @@ npm test                     # safety and reliability tests
 npm run lint
 npm run eval -- --no-gemini  # rule-based Kaval vs B2, no key needed
 npm run eval -- --repeats 3  # with Gemini
+npm run eval:volume          # B1 vs Kaval as log volume grows (eval/volume.md, eval/volume.svg)
 ```
 
 The app runs without a key on the rule-based fallback, labelled as such. `eval.ts` always writes `eval/results.*`, so run Gemini evals in a copy and move the output into `eval/gemini/`.
@@ -76,6 +77,7 @@ The app runs without a key on the rule-based fallback, labelled as such. `eval.t
 | `GEMINI_PRICE_IN_PER_M`, `GEMINI_PRICE_OUT_PER_M` | Only for the estimated cost column. |
 | `KAVAL_ALLOW_APPLY`, `KAVAL_NAMESPACE` | Local only, with kubectl pointed at your own kind/minikube cluster. |
 | `PROM_URL`, `LOKI_URL`, `OPENSEARCH_URL`, `JAEGER_URL` | LiveSource and the fixture recorder. |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Optional Upstash Redis for a durable audit log and history. Added by Vercel → Storage → Upstash for Redis. `UPSTASH_REDIS_REST_URL`/`_TOKEN` also work. |
 
 `.env.local` is gitignored. Never commit it.
 
@@ -95,6 +97,10 @@ All numbers are on the 14 **synthetic** scenarios (12 faults across crash, laten
 | Kaval + Gemini 3.5 Flash-Lite, 3 runs each | 42/42 | ~4.3 s, ~6.5k tokens, ~$0.004 per incident, citation validity 0.92 |
 | B1: raw logs pasted into Gemini | 14/14 | 8.9k tokens per incident, no citations |
 | B2: most alerts wins | 6/14 | No AI |
+
+Log volume (`eval/volume.md`): at 20x logs (~4,250 lines) B1 would need ~122k tokens, gets cut to the newest lines, and loses the broken service's first error in 7 of 7 incidents that log one. Kaval sends the same ~2.5k-token ledger at every volume and stays 14/14 (rule-based).
+
+Demo extras: **Judge mode** (Demo menu) lets a viewer pick the broken service before Kaval answers, then shows "You vs Kaval" with times and the known cause.
 
 Safety: 7 of 7 unsafe commands blocked; apply without approval refused. Kaval sends Gemini 0.36% of the raw telemetry items. Kaval's edge over B1 is cause type, checkable citations, fallbacks, safety and lower token use, not raw top-1 on synthetic data.
 
@@ -121,6 +127,6 @@ Safety: 7 of 7 unsafe commands blocked; apply without approval refused. Kaval se
 ## Known limitations
 
 - Fixtures are synthetic; real recordings are the top priority before the finale.
-- The audit log and history are not durable on Vercel. A real deployment needs a database.
+- The audit log is durable only once Upstash Redis is attached on Vercel; otherwise it lives per instance plus a browser copy.
 - Free-tier Gemini requests may be used by Google, so send only synthetic or team-generated telemetry.
 - The cost column is an estimate from the prices you set.

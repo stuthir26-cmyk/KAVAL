@@ -208,11 +208,12 @@ interface Props {
   onTab: (t: "evidence" | "audit") => void;
   audit: AuditEntry[] | null;
   auditError: string | null;
+  auditStore?: "database" | "temporary";
   open: boolean;
   onClose: () => void;
 }
 
-export default function EvidencePanel({ evidence, selected, onSelect, tab, onTab, audit, auditError, open, onClose }: Props) {
+export default function EvidencePanel({ evidence, selected, onSelect, tab, onTab, audit, auditError, auditStore, open, onClose }: Props) {
   const e = evidence.find((x) => x.id === selected);
   return (
     <aside className={`pane pane-right${open ? " open sheet-enter" : ""}`} aria-label="Evidence and audit log">
@@ -267,6 +268,11 @@ export default function EvidencePanel({ evidence, selected, onSelect, tab, onTab
         </div>
       ) : (
         <div className="panel-body" role="tabpanel">
+          {auditStore && (
+            <p className="muted t-small audit-store">
+              {auditStore === "database" ? "Saved to the team database. Everyone sees the same log." : "Saved on this server and in this browser. Connect a database to share it across visits."}
+            </p>
+          )}
           {auditError && <p className="empty">Couldn&rsquo;t load the audit log: {auditError}</p>}
           {!auditError && audit === null && (
             <div style={{ display: "grid", gap: 8 }} aria-label="Loading audit log">

@@ -10,7 +10,7 @@ export async function POST(req: Request) {
 
   if (b.save_audit) {
     const edits = Math.max(0, Number(b.edits_count ?? 0) || 0);
-    const entry = appendAudit({
+    const entry = await appendAudit({
       investigation_id: String(b.investigation_id ?? b.verdict?.investigation_id ?? "unknown"),
       actor: String(b.actor ?? "on-call engineer").slice(0, 60),
       kind: "diagnosis",
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
 
   // The browser sends the audit entries it holds, because a serverless instance may not have them.
   const sent = Array.isArray(b.audit) ? (b.audit as AuditEntry[]).slice(0, 200) : [];
-  const draft = buildPostmortemDraft(verdict, sent.length ? sent : readAudit(200), {
+  const draft = buildPostmortemDraft(verdict, sent.length ? sent : await readAudit(200), {
     scenarioTitle: typeof b.scenario_title === "string" ? b.scenario_title : undefined,
     diagnosis: b.diagnosis,
   });

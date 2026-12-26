@@ -65,9 +65,9 @@ export async function POST(req: Request) {
   const simulate = body.simulate === "429" || body.simulate === "timeout" ? body.simulate : undefined;
   const drop = (body.drop ?? []).filter((d) => d === "trace" || d === "log");
   try {
-    const v = await investigate(structuredClone(telemetry), { scenarioId, alertText: alertText?.slice(0, 400), simulate, dropSources: drop, history: pastIncidents() });
+    const v = await investigate(structuredClone(telemetry), { scenarioId, alertText: alertText?.slice(0, 400), simulate, dropSources: drop, history: await pastIncidents() });
     if (v.action) v.action.sig = proposalSig(v.investigation_id, v.action);
-    saveInvestigation(v);
+    await saveInvestigation(v);
     return Response.json(matchedReason ? { ...v, matched_reason: matchedReason } : v);
   } catch (e) {
     return Response.json({ error: `Investigation failed: ${(e as Error).message}` }, { status: 500 });

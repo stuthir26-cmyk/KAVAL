@@ -10,7 +10,8 @@
     "test": "tsx scripts/test.ts",
     "eval": "tsx scripts/eval.ts",
     "eval:scale": "tsx scripts/scale-eval.ts",
-    "fixtures": "tsx scripts/gen-fixtures.ts"
+    "fixtures": "tsx scripts/gen-fixtures.ts",
+    "eval:volume": "tsx scripts/volume-eval.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   if (!b?.investigation_id || !action?.apply_command) return Response.json({ error: "Need investigation_id and action." }, { status: 400 });
 
   if (!verifyApproval(b.investigation_id, action.id, action.apply_command, b.token)) {
-    appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `No valid approval for: ${action.apply_command}` });
+    await appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `No valid approval for: ${action.apply_command}` });
     return Response.json({ error: "Refused: this action has not been approved by an engineer." }, { status: 403 });
   }
   const stored = getInvestigation(b.investigation_id)?.action;
@@ -23,18 +23,18 @@ export async function POST(req: Request) {
     ? stored.id === action.id && stored.apply_command === action.apply_command
     : isProposed(b.investigation_id, action);
   if (!proposed) {
-    appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `Not the action Kaval proposed: ${action.apply_command}` });
+    await appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `Not the action Kaval proposed: ${action.apply_command}` });
     return Response.json({ error: "Refused: this is not the action Kaval proposed for this investigation. Run it again." }, { status: 409 });
   }
   const policy = checkPolicy(action.apply_command);
   if (!policy.ok) {
-    appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `${policy.reason}: ${action.apply_command}` });
+    await appendAudit({ investigation_id: b.investigation_id, actor: "policy", kind: "action", decision: "apply_refused", detail: `${policy.reason}: ${action.apply_command}` });
     return Response.json({ error: policy.reason }, { status: 403 });
   }
 
   const live = process.env.KAVAL_ALLOW_APPLY === "true" && !process.env.VERCEL;
   if (!live) {
-    const entry = appendAudit({ investigation_id: b.investigation_id, actor: "kaval", kind: "action", decision: "approve", detail: `Simulated run (replay mode, nothing changed): ${action.apply_command}` });
+    const entry = await appendAudit({ investigation_id: b.investigation_id, actor: "kaval", kind: "action", decision: "approve", detail: `Simulated run (replay mode, nothing changed): ${action.apply_command}` });
     return Response.json({
       entry,
       simulated: true,
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
   try {
     const dry = await run("kubectl", [...args, "--dry-run=server", "-o", "yaml"], { timeout: 20000 });
     const real = await run("kubectl", args, { timeout: 20000 });
-    appendAudit({ investigation_id: b.investigation_id, actor: "kaval", kind: "action", decision: "approve", detail: `Applied after approval: ${action.apply_command}` });
+    await appendAudit({ investigation_id: b.investigation_id, actor: "kaval", kind: "action", decision: "approve", detail: `Applied after approval: ${action.apply_command}` });
     return Response.json({ simulated: false, output: `${dry.stdout.slice(0, 2000)}\n---\n${real.stdout}` });
   } catch (e) {
     return Response.json({ error: `kubectl failed: ${(e as Error).message.slice(0, 400)}` }, { status: 500 });
