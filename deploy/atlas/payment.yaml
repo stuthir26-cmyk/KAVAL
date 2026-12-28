@@ -1,0 +1,44 @@
+# Authorises the test card.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment
+  template:
+    metadata:
+      labels:
+        app: payment
+    spec:
+      containers:
+        - name: payment
+          image: atlas:v2
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: payment }
+            - { name: FRAUD_URL, value: "http://fraud:8080/v1/check" }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: atlas
+spec:
+  selector:
+    app: payment
+  ports:
+    - port: 8080

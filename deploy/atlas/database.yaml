@@ -1,0 +1,62 @@
+# Postgres, holding quotes, policies and claims. The volume keeps them if the pod is replaced.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: database
+  namespace: atlas
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 512Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: database
+  namespace: atlas
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # never two databases on one volume
+  selector:
+    matchLabels:
+      app: database
+  template:
+    metadata:
+      labels:
+        app: database
+    spec:
+      containers:
+        - name: database
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - { name: POSTGRES_USER, value: atlas }
+            - { name: PGDATA, value: /data/pg }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: db-password }
+          readinessProbe:
+            exec: { command: [pg_isready, -U, atlas, -h, 127.0.0.1] }
+            periodSeconds: 3
+          resources:
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: database }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: database
+  namespace: atlas
+spec:
+  selector:
+    app: database
+  ports:
+    - port: 5432
