@@ -1,6 +1,6 @@
 # Kaval
 
-**Phase 2** · [Run the independent Atlas Travel checkout and recovery demo](docs/PHASE2.md) locally with Node 24, Git and `npm run phase2`. Includes the short pitch, extended release review and a recorded backup.
+**Phase 2** · [Follow the live demo script](demo.md) or [review the Atlas Travel setup and architecture](docs/PHASE2.md). Run locally with Node 24, Git and `npm run phase2`.
  
 **Find the cause. Show the evidence.** Kaval is an incident investigator for on-call SREs. It works the way a careful senior engineer does: it lists the suspect services, tries to prove each one innocent, and shows only the cause that survives. Every claim links back to a raw log line, metric window, trace span, Kubernetes event or change record. Nothing changes in the system until an engineer approves it.
 
