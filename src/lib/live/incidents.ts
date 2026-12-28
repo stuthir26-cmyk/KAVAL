@@ -352,6 +352,7 @@ export async function closeIncident(id: string, by: string): Promise<ApproveResu
 async function promInstant(query: string): Promise<Map<string, number>> {
   const base = (process.env.PROM_URL ?? "").replace(/\/+$/, "");
   const r = await fetch(`${base}/api/v1/query?query=${encodeURIComponent(query)}`, { signal: AbortSignal.timeout(5000) });
+  if (!r.ok) throw new Error(`Prometheus replied HTTP ${r.status}`);
   const j = (await r.json()) as { data?: { result?: { metric: Record<string, string>; value: [number, string] }[] } };
   const out = new Map<string, number>();
   for (const s of j.data?.result ?? []) {
@@ -367,14 +368,16 @@ export function isNormal(metric: "error_rate" | "p95_ms", v: number | null, base
   return metric === "error_rate" ? v <= Math.max(0.05, baseline * 2) : v <= Math.max(baseline * 2, baseline + 100);
 }
 
-async function recoveryTick(id: string) {
+export async function recoveryTick(id: string) {
   const inc = getIncident(id);
   if (!inc || inc.state !== "checking" || !inc.watch || !inc.times.applied_at) return;
   const w = inc.watch;
   let v: number | null = null;
   try {
-    const q = promBatchQueries("otel", NAMESPACE())[w.metric][0].replaceAll("[1m]", "[30s]");
-    v = (await promInstant(q)).get(w.service) ?? (w.metric === "error_rate" ? 0 : null);
+    // A healthy service with traffic reports a real 0, so no number means "unknown", never 0%.
+    // The 30 s window reacts faster but can miss a late sample; then the 1 min window decides.
+    const q = promBatchQueries("otel", NAMESPACE())[w.metric][0];
+    v = (await promInstant(q.replaceAll("[1m]", "[30s]"))).get(w.service) ?? (await promInstant(q)).get(w.service) ?? null;
   } catch {
     v = null;
   }
@@ -401,7 +404,8 @@ async function recoveryTick(id: string) {
     const dep = inc.action?.target?.deployment;
     const rev = inc.apply?.before_revision;
     if (dep && rev) inc.undo = { command: `kubectl rollout undo deployment/${dep} --to-revision=${rev} -n ${NAMESPACE()}` };
-    rec.note = `Not back to normal ${Math.round(GIVE_UP_MS() / 1000)} s after the fix.`;
+    const after = `${Math.round(GIVE_UP_MS() / 1000)} s after the fix`;
+    rec.note = v === null ? `Could not confirm recovery ${after}: no monitoring data for ${w.service}.` : `Not back to normal ${after}.`;
     say(inc, `${rec.note} ${inc.undo ? "Kaval offers to undo its own fix." : ""}`.trim());
   } else {
     schedule(id, 5000, () => recoveryTick(id));

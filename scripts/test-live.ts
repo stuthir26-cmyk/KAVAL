@@ -312,6 +312,53 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.equal(checkApproval("inv-9", "A-9", cmd, approvalToken("inv-9", "A-9", cmd, Date.now() - 601_000)), "expired");
   });
 
+  await run("Recovery: only real numbers count; an error or an empty reply from Prometheus is never 'recovered'", async () => {
+    const { loadIncidents, recoveryTick } = await import("../src/lib/live/incidents");
+    type Reply = { status: number; short: string | null; long: string | null }; // values for the 30 s and 1 min windows
+    let reply: Reply = { status: 200, short: null, long: null };
+    const server = createServer((req, res) => {
+      const q = new URL(req.url ?? "/", "http://x").searchParams.get("query") ?? "";
+      const v = q.includes("[30s]") ? reply.short : reply.long;
+      res.statusCode = reply.status;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(reply.status === 200 ? { status: "success", data: { result: v === null ? [] : [{ metric: { service_name: "checkout" }, value: [0, v] }] } } : { status: "error", error: "overloaded" }));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const saved = { prom: process.env.PROM_URL, rec: process.env.KAVAL_RECOVER_S, up: process.env.KAVAL_GIVE_UP_S };
+    process.env.PROM_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    process.env.KAVAL_RECOVER_S = "0"; // decide on the first reading, so the test does not wait
+    process.env.KAVAL_GIVE_UP_S = "0";
+    const check = async (r: Reply) => {
+      reply = r;
+      const at = new Date().toISOString();
+      const id = `INC-rec-${Math.random().toString(36).slice(2, 8)}`;
+      const list = await loadIncidents();
+      list.push({ id, source: "live", state: "checking", title: "t", alerts: [], times: { alert_at: at, applied_at: at }, watch: { service: "checkout", metric: "error_rate", baseline: 0, points: [] }, log: [] });
+      const inc = list[list.length - 1];
+      await recoveryTick(id);
+      return inc;
+    };
+    try {
+      const down = await check({ status: 503, short: null, long: null });
+      assert.equal(down.state, "not_recovered", "an error reply is not a recovery");
+      const empty = await check({ status: 200, short: null, long: null });
+      assert.equal(empty.state, "not_recovered", "an empty reply is not a recovery");
+      assert.match(empty.recovery!.note!, /could not confirm/i);
+      assert.equal(empty.watch!.points.at(-1)!.v, null, "the chart shows a gap, not 0%");
+      assert.equal((await check({ status: 200, short: "0", long: "0" })).state, "recovered", "a real 0% is a recovery");
+      assert.equal((await check({ status: 200, short: null, long: "0" })).state, "recovered", "one late sample does not hide a recovery");
+      const broken = await check({ status: 200, short: "0.5", long: "0.5" });
+      assert.equal(broken.state, "not_recovered");
+      assert.match(broken.recovery!.note!, /not back to normal/i);
+    } finally {
+      server.close();
+      for (const [k, v] of [["PROM_URL", saved.prom], ["KAVAL_RECOVER_S", saved.rec], ["KAVAL_GIVE_UP_S", saved.up]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
   // keep the type import used
   void (null as unknown as DeploySnap);
 
