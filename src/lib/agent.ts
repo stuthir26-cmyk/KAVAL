@@ -3,6 +3,7 @@
 // first round. Each call runs against the telemetry source and its result becomes
 // ledger evidence. The loop stops when Gemini answers in text or the budget runs out.
 
+import { promptSafe } from "./injection";
 import type { Content, FunctionDeclaration, Part } from "@google/genai";
 import type { Hypothesis, Telemetry, TestTool, TestResult } from "./types";
 import type { Analysis } from "./analysis";
@@ -95,7 +96,7 @@ When you have nothing useful left to test, reply with one short sentence and no 
         functionResponse: {
           id: call.id,
           name: call.name,
-          response: { result: result.inconclusive ? "inconclusive" : result.passed ? "hypothesis survived" : "hypothesis FAILED", finding: result.finding, evidence_ids: result.evidence_ids },
+          response: { result: result.inconclusive ? "inconclusive" : result.passed ? "hypothesis survived" : "hypothesis FAILED", finding: promptSafe(result.finding), evidence_ids: result.evidence_ids },
         },
       });
     }
