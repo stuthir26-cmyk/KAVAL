@@ -4,6 +4,7 @@
 // anything outside a small allowlist even after approval.
 
 import { createHash, createHmac } from "node:crypto";
+import { reversibleChange } from "./changes";
 import type { CauseType, ProposedAction, Telemetry } from "./types";
 
 const NS = process.env.KAVAL_NAMESPACE || "default";
@@ -13,8 +14,9 @@ function chaosName(detail: string): { kind: string; name: string } | null {
   return m ? { kind: m[1].toLowerCase(), name: m[2] } : null;
 }
 
-export function proposeAction(service: string, cause: CauseType, t: Telemetry): ProposedAction | null {
-  const change = [...t.changes].reverse().find((c) => c.service === service);
+/** `onset` is when this service first looked abnormal; without it, the end of the window is used. */
+export function proposeAction(service: string, cause: CauseType, t: Telemetry, onset?: string): ProposedAction | null {
+  const change = reversibleChange(t.changes, service, Date.parse(onset ?? "") || Date.parse(t.start) + t.points * t.step_s * 1000);
   const dep = `deployment/${service}`;
   const mk = (title: string, args: string, diff: string, risk: ProposedAction["risk"] = "low"): ProposedAction => ({
     id: `A-${service}-${cause}`,

@@ -360,7 +360,7 @@ Mention what is still uncertain, including any missing data. Do not call the cau
     notes.push(`Suspicious text: ${suspicious} log, change or alert line(s) read like instructions to an AI. They were withheld from Gemini and confidence is capped at 60%.`);
   }
 
-  const action = top ? proposeAction(top.service, top.cause_type, t) : null;
+  const action = top ? proposeAction(top.service, top.cause_type, t, (a.primaryOnset[top.service] ?? a.firstOnset[top.service])?.ts) : null;
   const alertServices = new Set(t.alerts.map((x) => x.service));
 
   const topService = top?.service;

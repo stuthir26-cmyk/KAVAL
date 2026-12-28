@@ -3,6 +3,7 @@
 // Off unless env vars (PROM_URL, JAEGER_URL, LOKI_URL, OPENSEARCH_URL) are set,
 // so Vercel builds and replay mode remain unaffected.
 
+import { markSettled } from "../changes";
 import { execFile } from "node:child_process";
 import { serviceOfObject } from "../live/k8s";
 import { recentChanges, recentEvents, watcherSeries, watcherStatus } from "../live/watcher";
@@ -634,8 +635,9 @@ export async function collectLiveTelemetry(
   // values, pod states, and ready copies / restarts when Prometheus has none.
   if (watcherStatus().running) {
     // Changes from up to 30 minutes before the window, so a change just before it still counts.
-    // Kaval's own approved fixes are left out, so the next investigation never suspects them.
-    t.changes.push(...recentChanges(startMs - 30 * 60 * 1000, endMs).filter((c) => !c.by_kaval && t.services.includes(c.service)));
+    // Kaval's own approved fixes are left out, so the next investigation never suspects them,
+    // but only after they have been used to see which changes are already reversed.
+    t.changes.push(...markSettled(recentChanges(startMs - 30 * 60 * 1000, endMs)).filter((c) => !c.by_kaval && t.services.includes(c.service)));
     t.events.push(...recentEvents(startMs, endMs).filter((e) => t.services.includes(e.service)));
     for (const svc of t.services) {
       for (const metric of ["available", "restarts"] as const) {

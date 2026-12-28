@@ -50,6 +50,8 @@ export interface ChangeRecord {
   to_replicas?: number;
   /** Set when Kaval itself made this change (an approved fix), so it is never suspected. */
   by_kaval?: boolean;
+  /** Set when reversing this change could do harm: it was replaced since, or it was itself a correction. */
+  settled?: "replaced" | "correction";
 }
 export interface FiredAlert {
   ts: string;

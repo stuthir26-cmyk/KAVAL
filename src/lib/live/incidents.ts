@@ -243,7 +243,7 @@ async function runInvestigation(id: string) {
       say(inc, `Verdict: ${v.top?.service ?? "no single cause"} (${Math.round(v.confidence * 100)}% confidence). Proposed fix waits for an approver.`);
     } else {
       inc.state = "handed_over";
-      say(inc, v.top ? `Verdict: ${v.top.service} (${v.top.cause_type.replace("_", " ")}). No recorded change to undo, so Kaval proposes no fix and hands over to a person.` : "No service could be named with evidence. Handed over to a person.");
+      say(inc, v.top ? `Verdict: ${v.top.service} (${v.top.cause_type.replace("_", " ")}). No recent change that is safe to undo, so Kaval proposes no fix and hands over to a person.` : "No service could be named with evidence. Handed over to a person.");
     }
   } catch (e) {
     inc.state = "failed";

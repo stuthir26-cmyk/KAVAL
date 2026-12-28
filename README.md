@@ -142,7 +142,7 @@ See [docs/scenarios.md](docs/scenarios.md). There are 12 faults across 4 types (
 - Synthetic cascades are cleaner than real ones, so the rule-based ranking scores very high on them. That number says little about real clusters. Judge Kaval on recorded fixtures, and on what it adds over the ranking: cause type, falsification and checkable claims.
 - Live mode has been run end to end on a local k3s cluster with a stand-in shop and mock monitoring (the build container cannot pull the shop's images). It has not been run against the full OTel Demo yet.
 - Known live-mode issues, not fixed yet:
-  - A change that was already reverted can still be proposed for undo, and an old change can be linked to a new code fault.
+  - Kaval will not offer to reverse an old or already corrected change, but its explanation can still mention one.
   - The investigate and audit routes do not require sign-in in live mode.
 - The audit log and history go to Upstash Redis when `KV_REST_API_URL` and `KV_REST_API_TOKEN` are set (Vercel → Storage → Upstash for Redis adds them). Without them they are files under `.kaval/` locally, or temporary per-instance `/tmp` on Vercel, and the browser keeps its own copy.
 - The cost column is an estimate from the per-token prices you set.

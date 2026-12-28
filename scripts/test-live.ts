@@ -13,7 +13,8 @@ import { diffSnaps, podEvents, snapOf, type DeploySnap } from "../src/lib/live/w
 import { investigate } from "../src/lib/investigate";
 import { checkPolicy, proposeAction } from "../src/lib/actions";
 import { analyse } from "../src/lib/analysis";
-import type { ProposedAction, Telemetry } from "../src/lib/types";
+import { markSettled } from "../src/lib/changes";
+import type { ChangeRecord, ProposedAction, Telemetry } from "../src/lib/types";
 
 const SERVICES = [...OTEL_SERVICES];
 const STEP = 15;
@@ -262,6 +263,36 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     const t: Telemetry = { start: "2026-12-27T10:00:00Z", step_s: 15, points: 40, services: ["payment"], topology: {}, source: "test", metrics: {}, logs: [], spans: [], events: [], alerts: [], missing: [], changes: [] };
     assert.equal(proposeAction("payment", "other", t), null);
     assert.equal(proposeAction("payment", "bad_config", t), null);
+  });
+
+  await run("Fix: only a recent change that is still active is reversed; never a correction or an old one", () => {
+    const START = Date.parse("2026-12-28T14:00:00Z");
+    const at = (min: number) => new Date(START + min * 60_000).toISOString();
+    const base: Telemetry = { start: at(0), step_s: 15, points: 40, services: ["checkout", "payment"], topology: {}, source: "test", metrics: {}, logs: [], spans: [], events: [], alerts: [], missing: [], changes: [] };
+    const onset = at(8);
+    const fix = (service: string, changes: ChangeRecord[], when = onset) => proposeAction(service, "other", { ...base, changes }, when)?.apply_command ?? null;
+    const addr = (min: number, from: string, to: string, r: number): ChangeRecord => ({ ts: at(min), service: "checkout", kind: "config", detail: `env PAYMENT_ADDR=${to}`, previous: `PAYMENT_ADDR=${from}`, from_revision: r, to_revision: r + 1 });
+    const other = (min: number, r: number): ChangeRecord => ({ ts: at(min), service: "checkout", kind: "config", detail: "env LOG_LEVEL=debug", previous: "LOG_LEVEL=info", from_revision: r, to_revision: r + 1 });
+    const copies = (min: number, from: number, to: number, by_kaval?: boolean): ChangeRecord => ({ ts: at(min), service: "payment", kind: "scale", detail: `replicas=${to}`, previous: `replicas=${from}`, from_replicas: from, to_replicas: to, ...(by_kaval ? { by_kaval } : {}) });
+
+    assert.match(fix("checkout", [addr(7, "good", "bad", 1)])!, /--to-revision=1 /, "a fresh bad change is reversed");
+    assert.equal(fix("checkout", [addr(2, "good", "bad", 1), addr(5, "bad", "good", 2)]), null, "a correction is never reversed");
+    assert.match(fix("checkout", [addr(1, "good", "bad", 1), addr(3, "bad", "good", 2), addr(7, "good", "bad", 3)])!, /--to-revision=3 /, "the same fault again is still reversed");
+    assert.match(fix("checkout", [addr(-1, "v1", "v2", 1), addr(2, "v2", "v3", 2), addr(4, "v3", "v2", 3), addr(7, "v2", "v3", 4)])!, /--to-revision=4 /);
+    assert.equal(fix("checkout", [addr(-1, "v1", "v2", 1), addr(2, "v2", "v3", 2), addr(4, "v3", "v2", 3)]), null, "a correction to a later good value counts too");
+    assert.equal(fix("checkout", [addr(-3, "good", "bad", 1)]), null, "11 minutes before the trouble is too old");
+    assert.match(fix("checkout", [addr(-1.5, "good", "bad", 1)])!, /--to-revision=1 /, "9.5 minutes before is not");
+    assert.equal(fix("checkout", [addr(9, "good", "bad", 1)]), null, "a change after the trouble began is not the cause");
+    assert.match(fix("checkout", [addr(8.25, "good", "bad", 1)])!, /--to-revision=1 /, "recorded 15 s late is fine");
+    assert.equal(fix("checkout", [other(1, 1), addr(2, "good", "bad", 2), addr(5, "bad", "good", 3)]), null, "no rollback past a correction to another setting");
+
+    assert.match(fix("payment", [copies(7, 1, 0)])!, /--replicas=1 /);
+    assert.equal(fix("payment", [copies(1, 1, 0), copies(3, 0, 1, true)]), null, "payment is already back at 1 copy, so scaling would not help");
+    assert.match(fix("payment", [copies(1, 1, 0), copies(3, 0, 1, true), copies(7, 1, 0)])!, /--replicas=1 /, "switched off a second time");
+    // Live collection hides Kaval's own fixes from the investigation, but they still count here.
+    const shown = markSettled([copies(1, 1, 0), copies(3, 0, 1, true)]).filter((c) => !c.by_kaval);
+    assert.equal(fix("payment", shown), null, "still settled after Kaval's own fix is hidden");
+    assert.match(readFileSync("src/lib/sources/live.ts", "utf8"), /markSettled\(recentChanges\(/, "live collection marks before it hides");
   });
 
   // ---- sign-in, alerts and the incident loop (steps 4 to 6)
