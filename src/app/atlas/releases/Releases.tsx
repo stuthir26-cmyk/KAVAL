@@ -97,8 +97,8 @@ export default function Releases() {
                 <span className="a-mono">{b.id}</span> <b>Blocked</b> · {time(b.at)} · {b.reason}
               </li>
             ))}
-            {d?.releases.map((r) => (
-              <li key={r.id}>
+            {d?.releases.filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i).map((r) => (
+              <li key={`${r.id}-${r.at}`}>
                 <span className="a-mono">{r.id}</span> {r.id === d.release.id ? <b>Live</b> : "Replaced"} · {time(r.at)} · {r.by} · {r.note} · <span className="a-mono">{r.routes.checkout}</span>
               </li>
             ))}
