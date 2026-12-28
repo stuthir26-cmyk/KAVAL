@@ -328,6 +328,7 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
                     </div>
                     <div className="col-side">
                       <FixGate
+                        atlasUrl={atlasUrl}
                         inc={inc}
                         v={v}
                         busy={busy}
@@ -484,7 +485,7 @@ function IncidentHead({ inc, tick }: { inc: Shown; tick: Tick }) {
   );
 }
 
-function FixGate({ inc, v, busy, approver, onApprove, onBlock, onReopen }: { inc: Shown; v: Verdict; busy: string | null; approver: boolean; onApprove: () => void; onBlock: () => void; onReopen: () => void }) {
+function FixGate({ inc, v, busy, approver, onApprove, onBlock, onReopen, atlasUrl }: { inc: Shown; v: Verdict; busy: string | null; approver: boolean; atlasUrl?: string; onApprove: () => void; onBlock: () => void; onReopen: () => void }) {
   const a = v.action;
   return (
     <section className="gate" aria-labelledby="gate-h">
@@ -513,9 +514,15 @@ function FixGate({ inc, v, busy, approver, onApprove, onBlock, onReopen }: { inc
           <p className="muted t-small">Before switching, Atlas tested the old route: {inc.fix.probe}.</p>
           {inc.status !== "resolved" && (
             <div className="oc-wait" role="status">
-              <LoaderCircle className="spin" size={16} />
+              <ShieldCheck size={16} aria-hidden />
               <span>
-                Waiting for the customer to retry{inc.failed_requests[0] ? <> · <b className="mono">{inc.failed_requests[0].id}</b></> : null}. Kaval only calls it fixed when that purchase succeeds.
+                <b>Fix is live. Next: on Atlas, click Retry payment</b>
+                {inc.failed_requests[0] ? <> for <b className="mono">{inc.failed_requests[0].id}</b></> : null}. Kaval marks it fixed only when that same purchase succeeds.{" "}
+                {atlasUrl && /^https?:/.test(atlasUrl) && (
+                  <a href={atlasUrl} target="_blank" rel="noreferrer">
+                    Open Atlas
+                  </a>
+                )}
               </span>
             </div>
           )}
