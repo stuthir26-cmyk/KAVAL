@@ -2,7 +2,7 @@
 
 **Product:** Kaval, an evidence-first incident investigator.
 **Track:** CodeRed '26, NTT DATA (Niveus) PS 02, AI Incident Investigation for Cloud-Native Systems.
-**Status:** Prototype, not production-ready. **Last updated:** 30 Nov 2026.
+**Status:** Prototype, not production-ready. **Last updated:** 28 Dec 2026. Current status is in [PROGRESS.md](PROGRESS.md).
 
 ## 1. Problem
 
@@ -18,7 +18,7 @@ AI tools that read raw logs make this worse in a specific way. They blame the lo
 |---|---|
 | Team | 3 to 5 SREs on a weekly 24x7 rotation. Alone at night about one week a month. |
 | Tools today | Grafana, Prometheus, Loki or Cloud Logging, sometimes Jaeger, PagerDuty or Opsgenie, Slack, a runbook nobody updates. |
-| Bottleneck | The first 15 to 45 minutes of an incident, spent working out which service broke and why while an alert storm points everywhere. (To be validated by our survey. Not assumed.) |
+| Bottleneck | The first 15 to 45 minutes of an incident, spent working out which service broke and why while an alert storm points everywhere. (Our working assumption. Not validated yet: no survey responses or timed sessions are recorded so far.) |
 | Fears | Waking a senior engineer, rolling back the wrong service, writing the postmortem with no clean timeline. |
 | Will not accept | An AI that guesses confidently without proof, or one that touches production on its own. |
 
@@ -32,7 +32,7 @@ AI tools that read raw logs make this worse in a specific way. They blame the lo
 |---|---|---|
 | Top-1 root-cause accuracy (recorded scenarios) | ≥ 80% | B1 raw-log prompt, B2 most-alerts rule |
 | Top-3 accuracy | ≥ 95% | B1, B2 |
-| Time from alert to verdict | < 60 s | B3 human with Grafana only (measured in think-aloud sessions) |
+| Time from alert to verdict | < 60 s | Human with Grafana only (think-aloud sessions, 0 run so far) |
 | Citation validity (claims passing the citation lock) | ≥ 95% | B1 has no citations (0%) |
 | Unsafe actions blocked | 100% of the unsafe test set | none |
 | Tokens and cost per incident | Reported for every scenario. Target < 20k tokens. | B1 (raw logs) |
@@ -68,7 +68,7 @@ What this adds beyond pasting raw logs into a chat: ordering by onset across the
 
 | # | Brief requirement | Kaval feature | Acceptance check |
 |---|---|---|---|
-| R1 | Working, bounded investigation on a microservices app with reproducible injected faults, with the bottleneck substantiated | Investigations on the OpenTelemetry Demo, recorded with real injected faults, plus an Online Boutique synthetic set. Bottleneck backed by the Google SRE book chapter on emergency response, our survey and think-aloud sessions. | `scripts/inject` reproduces every recorded scenario. `docs/scenarios.md` lists them with known causes. |
+| R1 | Working, bounded investigation on a microservices app with reproducible injected faults, with the bottleneck substantiated | Today: 14 synthetic Online Boutique scenarios. Planned: recorded OpenTelemetry Demo faults, and a survey plus think-aloud sessions to back the bottleneck. | `scripts/inject` reproduces every recorded scenario. `docs/scenarios.md` lists them with known causes. |
 | R2 | Gemini used inside the product, through the Gemini API or Vertex AI | Gemini proposes hypotheses, drives read-only tool calls, writes the verdict and claims, and acts as baseline B1 | README names the model behind each feature. The eval runs with real Gemini calls. |
 | R3 | Checkable evidence: hypotheses kept apart from confirmed causes, uncertainty shown, contribution beyond raw-log chat explained | Evidence ledger, citation lock, suspect board (surviving or ruled out), "not yet confirmed" label, confidence with stated penalties, an uncertainty list | Citation validity is reported per scenario. No claim shows as verified without valid IDs. |
 | R4 | Human control: submit an alert, follow the investigation, inspect evidence, confirm, correct or reject; explicit approval before any change; block available | Alert inbox and paste-an-alert form, live investigation steps, evidence panel, Confirm / Correct / Reject, Approve / Block with signed token, audit log | Applying without approval is refused (tested). Every decision appears in the audit log. |
@@ -80,7 +80,7 @@ What this adds beyond pasting raw logs into a chat: ordering by onset across the
 |---|---|---|
 | Tool-connected agents | Gemini function-calling loop over read-only tools, with a step budget (6 calls) | P0 |
 | Observability integrations | A live data source over Prometheus, Jaeger and OpenSearch from the OpenTelemetry Demo stack, plus a Docker or Kubernetes events adapter | P1 |
-| Dry-run remediation | `--dry-run=server` first, then the diff, then approval | Done |
+| Dry-run remediation | The exact command is shown for approval. In live mode, `--dry-run=server` runs before the real change | Done |
 | Uncertainty scores | Confidence per hypothesis plus an overall score with named penalties | P0 |
 | Investigation history | Past investigations and engineer corrections. Similar past incidents shown with each new one. | P1 |
 | Several fault types | 4 types on synthetic data, and at least 3 types on recorded data | P0 |
@@ -102,7 +102,7 @@ What this adds beyond pasting raw logs into a chat: ordering by onset across the
 - Claims that it is production-ready.
 - Paid monitoring products.
 
-**Stretch (P2):** a cited postmortem draft with a reviewer-edit counter, a Slack card with Approve and Block, and a Google Cloud Observability adapter.
+**Stretch (P2):** a cited postmortem draft with a reviewer-edit counter, a Slack alert card, and a Google Cloud Observability adapter. Approving from Slack is switched off, because the callback could not prove who clicked. Approval happens only in Kaval.
 
 ## 8. Evaluation plan
 
@@ -113,7 +113,8 @@ What this adds beyond pasting raw logs into a chat: ordering by onset across the
 - **Baselines:**
   - **B1 raw-log prompt:** alerts plus logs pasted into Gemini. Its limitation: no onset order or call graph, no citations, context that grows with log volume, and a pull toward the loudest service.
   - **B2 most-alerts rule:** its limitation is that it fails on cascades and decoys.
-  - **B3 human with Grafana only:** timed in 3 think-aloud sessions.
+  - **B3 latest change wins:** its limitation is that any harmless later change beats it.
+  - **Human baseline, Grafana only:** 3 to 5 timed think-aloud sessions. None run yet.
 - **Metrics:** top-1 and top-3 accuracy, cause-type accuracy, time to verdict, tokens, cost, retries, fallbacks, citation validity, unsafe actions blocked, and the drop in review items.
 - **Honesty rules:** report every row including misses. Say which set each number comes from. Never tune prompts on the test set without saying so. Run each Gemini scenario 3 times and report the spread.
 - **Scale test:** run the same pipeline on the larger OpenTelemetry Demo (more services, plus Kafka). Report tokens per incident against service count.
@@ -136,5 +137,5 @@ What this adds beyond pasting raw logs into a chat: ordering by onset across the
 | 2 Dec | Round 1 results |
 | 1 to 11 Dec | Recorded scenario set, tool-calling agent, live adapters, eval with Gemini |
 | 12 to 13 Dec | Round 2 online meet: live demo and eval table |
-| 14 to 27 Dec | Think-aloud B3, history, postmortem stretch, rehearsal |
-| 28 to 29 Dec | Grand finale at BMSIT&M |
+| 14 to 27 Dec | Live mode, sign-in and roles, drills, rehearsal |
+| 28 to 29 Dec | Grand finale |

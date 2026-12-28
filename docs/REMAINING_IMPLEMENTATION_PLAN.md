@@ -1,5 +1,7 @@
 # Kaval: Remaining Implementation Plan (3-Person Split)
 
+> Written on 30 Nov 2026 and kept as history. For current status see [PROGRESS.md](PROGRESS.md).
+
 **Created:** 30 Nov 2026  
 **Sources reconciled:** `PROGRESS.md`, `docs/PROGRESS.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/PRD.md`, and current codebase state (`src/`, `scripts/`, `eval/`).  
 **Target milestones:** Round 2 live demo & eval table (12–13 Dec 2026) · Grand Finale (28–29 Dec 2026).  

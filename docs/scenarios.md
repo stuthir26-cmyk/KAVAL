@@ -7,7 +7,7 @@ Kaval separates **Set A (recorded)** from **Set B (synthetic)** and never mixes 
 ## Set A: Recorded OpenTelemetry Demo (`R01`–`R12`, awaiting live capture)
 
 **Provenance:** Real 15-minute telemetry windows injected via `bash scripts/otel/inject.sh <id>` against a local OpenTelemetry Demo (`2.1.3`) Docker Compose stack and captured via `scripts/record-fixture.ts` into `src/fixtures/recorded/`.  
-**Status (30 Nov 2026):** Injection scripts and recorder are implemented (`scripts/otel/up.sh`, `scripts/otel/inject.sh`, `scripts/record-fixture.ts`); live recording requires a machine with Docker (`0` recorded fixtures committed yet).
+**Status (28 Dec 2026):** Injection scripts and recorder are implemented (`scripts/otel/up.sh`, `scripts/otel/inject.sh`, `scripts/record-fixture.ts`); live recording requires a machine with Docker (`0` recorded fixtures committed yet).
 
 | ID | Fault Type | Target Service / Component | Inject (`scripts/otel/inject.sh`) | Status |
 |---|---|---|---|---|

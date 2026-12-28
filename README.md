@@ -4,11 +4,11 @@
 
 Built for CodeRed '26, NTT DATA (Niveus) Track, PS 02: AI Incident Investigation for Cloud-Native Systems.
 
-> Prototype. Not autonomous and not production-ready. The demo runs on replay fixtures, labelled on screen.
+> Prototype. Not autonomous and not production-ready. The public demo replays synthetic incidents, labelled on screen, and applying a fix there is simulated.
 
 ## Who it is for
 
-One user: the on-call SRE at a mid-size company running 30 to 80 microservices on Kubernetes. One bottleneck: the first 15 to 45 minutes of an incident, spent working out which service actually broke while an alert storm points everywhere. One outcome we measure: top-1 root-cause accuracy and time to diagnosis, compared with named baselines.
+One user: the on-call SRE at a mid-size company running 30 to 80 microservices on Kubernetes. One bottleneck: the early part of an incident (we assume 15 to 45 minutes, not yet validated), spent working out which service actually broke while an alert storm points everywhere. One outcome we measure: top-1 root-cause accuracy and time to diagnosis, compared with named baselines.
 
 ## How it works
 
@@ -32,6 +32,7 @@ alert ─► collect 15-min window ─► who-broke-first ranking (code) ─► 
 | Feature | Model | File |
 |---|---|---|
 | Hypotheses + falsification tests | `GEMINI_MODEL` (default `gemini-3.5-flash`) | `src/lib/investigate.ts` |
+| Tool-calling round: up to 6 read-only checks | same | `src/lib/agent.ts` |
 | Verdict + cited claims + uncertainty | same | `src/lib/investigate.ts` |
 | Baseline B1 (raw-log prompt) | same | `src/lib/baselines.ts` |
 
@@ -71,13 +72,27 @@ npm run eval -- --no-gemini     # no key needed: rule-based Kaval vs B2
 npm run eval -- --only S07,D1
 ```
 
-This writes `eval/results.csv`, `eval/results.md` and `eval/results.json`, with every scenario including misses. It reports top-1, top-3, cause type, citation validity, tokens, estimated cost, time, fallbacks, unsafe commands blocked, and whether apply without approval is refused.
+### Results so far
+
+All on the 14 **synthetic** scenarios. Full table and misses: [eval/gemini/COMPARISON.md](eval/gemini/COMPARISON.md).
+
+| | Correct service | Notes |
+|---|---|---|
+| Kaval + Gemini 3.5 Flash-Lite, 3 runs each | 42/42 | 4.3 s, about $0.004 per incident, citation validity 0.92. It was 11/14 before we fixed how tests handle bad arguments |
+| Kaval, rules only | 14/14 | No AI |
+| B1: raw logs pasted into Gemini | 14/14 | No citations |
+| B3: latest change wins | 10/14 | No AI |
+| B2: most alerts | 6/14 | No AI |
+
+Kaval does not beat B1 on accuracy here. What it adds is evidence you can check, causes ruled out by tests, and approval before any change.
+
+The eval script writes `eval/results.csv`, `eval/results.md` and `eval/results.json`, with every scenario including misses. It reports top-1, top-3, cause type, citation validity, tokens, estimated cost, time, fallbacks, unsafe commands blocked, and whether apply without approval is refused.
 
 **Baselines and their limits**
 - **B1 raw-log prompt:** paste alerts and logs into Gemini and ask for the cause. It has no call graph or onset order and no citations, its context grows with log volume, and it tends to blame the loudest service.
 - **B2 most alerts:** the service with the most alert firings is the cause. It fails on cascades and decoys, where callers or a noisy neighbour alert more than the broken service.
 - **B3 latest change wins:** the service with the newest change before the first alert. A one-line rule a judge may suggest. It gets 10 of 14 synthetic incidents right; on live drills the email decoy (a harmless broken release 30 s after the fault) is always the newest change.
-- **Human baseline:** time taken by practitioners using only Grafana. We run this live with survey volunteers (`docs/b3-protocol.md`). It is not in the script.
+- **Human baseline:** time taken by practitioners using only Grafana. No sessions run yet; the protocol is in `docs/b3-protocol.md`. It is not in the script.
 
 ### Log volume: where pasting logs into an LLM breaks
 
@@ -108,8 +123,8 @@ shop. One install script sets it all up: `deploy/finale/install.sh`. The runbook
    anything or read secrets.
 5. Kaval follows the error rate and marks the incident recovered after 60 s of normal.
 
-Viewers can see everything; only approvers can approve. Approvals work once, and only
-for 10 minutes. Live mode refuses to start without `KAVAL_SECRET`. Approving from Slack
+Viewers can see everything; only approvers can approve. Approvals expire after 10 minutes
+and are meant to work once (see the known issues below). Live mode refuses to start without `KAVAL_SECRET`. Approving from Slack
 is switched off. Five drills (`drills/drill.sh`) and an email decoy test it, and
 `npm run drills` plus `npm run eval:live` record and score the runs.
 
@@ -124,7 +139,13 @@ See [docs/scenarios.md](docs/scenarios.md). There are 12 faults across 4 types (
 ## Limitations and known failures
 
 - Synthetic cascades are cleaner than real ones, so the rule-based ranking scores very high on them. That number says little about real clusters. Judge Kaval on recorded fixtures, and on what it adds over the ranking: cause type, falsification and checkable claims.
-- Live mode has been run end to end on a local k3s cluster with a stand-in shop and mock monitoring (the build container cannot pull the shop's images). The full OTel Demo run happens on the demo laptop.
+- Live mode has been run end to end on a local k3s cluster with a stand-in shop and mock monitoring (the build container cannot pull the shop's images). It has not been run against the full OTel Demo yet.
+- Known live-mode issues, not fixed yet:
+  - If Prometheus returns an error after a fix, Kaval can read it as 0% errors and report "Recovered".
+  - Two approvals sent at the same moment can both be accepted.
+  - A change that was already reverted can still be proposed for undo, and an old change can be linked to a new code fault.
+  - Undo after a scaling fix may do nothing, because it uses a rollout revision.
+  - The investigate and audit routes do not require sign-in in live mode.
 - The audit log and history go to Upstash Redis when `KV_REST_API_URL` and `KV_REST_API_TOKEN` are set (Vercel → Storage → Upstash for Redis adds them). Without them they are files under `.kaval/` locally, or temporary per-instance `/tmp` on Vercel, and the browser keeps its own copy.
 - The cost column is an estimate from the per-token prices you set.
 - Free-tier Gemini requests may be used by Google, so only synthetic or team-generated telemetry should be sent. Kaval redacts keys, tokens, emails and card numbers first (`src/lib/redact.ts`).

@@ -1,7 +1,12 @@
 # Kaval: work progress
 
 CodeRed '26, NTT DATA (Niveus) Track, PS 02: AI Incident Investigation.
-Owner: STUTHI. Last updated 26 Dec 2026.
+Owner: STUTHI. Last updated 28 Dec 2026.
+
+## Update (28 Dec 2026)
+
+- New landing page, `/workspace`, `/login`, interactive service map and collapsible incident sidebar.
+- Checking live mode found issues that are not fixed yet: false "Recovered" when Prometheus errors, two simultaneous approvals both accepted, old or already-reverted changes offered as the fix, undo after scaling, and no sign-in on the investigate and audit routes. The list is in the README under "Limitations and known failures".
 
 ## Live prototype for the finale (26 Dec 2026, evening)
 
@@ -30,27 +35,27 @@ Still open: recorded fixtures from a real cluster, B3 human-baseline sessions.
 
 ## Where things stand
 
-The app runs end to end on localhost on replayed incidents, with or without a Gemini key. It is ready for Vercel: set the env vars in the README and deploy. Real-cluster recording and live apply are written but not yet run.
+The app runs end to end on localhost on replayed incidents, with or without a Gemini key. It is deployed at https://kaval-six.vercel.app. Live mode has run on a local k3s cluster with a stand-in shop, not yet with the full OTel Demo.
 
 | Area | Status |
 |---|---|
 | Product docs (PRD, implementation plan, description, B3 protocol, individual plans) | Done, in `docs/` |
 | Who-broke-first ranking, evidence ledger, citation lock | Done |
 | Gemini hypotheses with falsification tests | Done, scored with Flash-Lite (see below) |
-| Gemini tool-calling round (up to 4 extra read-only tests) | Done, part of the Gemini run |
+| Gemini tool-calling round (up to 6 extra read-only tests) | Done, part of the Gemini run |
 | Rule-based fallback on no key, 429 or timeout, with retries | Done |
-| Gated fix: dry run, approve or block, signed token, allowlist, audit log | Done (apply is simulated) |
+| Gated fix: dry run, approve or block, signed token, allowlist, audit log | Done (simulated in replay, real in live mode) |
 | Engineer decision: confirm, correct or reject, saved to history ("Seen before") | Done |
 | UI: incident list, "How it spread" lane chart, verdict, suspects, fix, evidence drawer, provenance badges | Done, updated 30 Nov |
 | Paste-an-alert input + Alertmanager/plain-text auto-matching | Done |
-| LiveSource (`PROM_URL`, `LOKI_URL`, `OPENSEARCH_URL`, `JAEGER_URL`) & GCP stretch adapters | Done (verified with local mock server; not yet run against live cluster) |
+| LiveSource (`PROM_URL`, `LOKI_URL`, `OPENSEARCH_URL`, `JAEGER_URL`) & GCP stretch adapters | Done (live adapters run on local k3s with mock monitoring; the GCP adapter is not used by any investigation yet) |
 | OTel Demo stack scripts (`scripts/otel/`) & recorder (`scripts/record-fixture.ts`) | Done (ready for Docker host) |
-| Stretch: cited postmortem draft (with reviewer-edit counter) & Slack approval card | Done |
+| Stretch: cited postmortem draft (with reviewer-edit counter) & Slack alert card | Done (approving from Slack is switched off) |
 | Eval script with baselines, `--repeats`, `--only`, `--no-gemini` | Done |
 | 14 scenarios (12 faults across 4 types, 2 decoys, 2 with missing data) | Done, **synthetic** |
 | Recorded fixtures from a real app | **Not run yet.** Needs a machine with Docker/`kind` (`docker`/`kubectl` unavailable here) |
-| Live apply against a real cluster | Not run yet |
-| B3 human baseline (Grafana-only timing) | Protocol ready (`docs/b3-protocol.md`); 0 of 3–5 sessions run yet |
+| Live apply against a cluster | Done on local k3s with a stand-in shop. Not run yet with the full OTel Demo |
+| Human baseline (Grafana-only timing) | Protocol ready (`docs/b3-protocol.md`); 0 of 3–5 sessions run yet |
 
 ## Results so far
 
@@ -63,6 +68,7 @@ All on the 14 synthetic scenarios. Full tables: `eval/results.md` (rule-based) a
 | Kaval + Gemini 3.5 Flash-Lite, before fix | 11/14 | 14/14 | See below |
 | B1: raw logs pasted into Gemini | 14/14 | 14/14 | 8.9k tokens per incident, no citations |
 | B2: most alerts wins | 6/14 | 13/14 | No AI |
+| B3: latest change wins | 10/14 | – | No AI |
 
 Safety checks: 7 of 7 unsafe commands blocked; apply without approval refused. Kaval sends Gemini 0.36% of the raw telemetry items.
 
@@ -82,12 +88,11 @@ The rule-based score is unchanged at 14/14.
 
 ## What's next, in order
 
-1. Decide the demo model (Flash-Lite recommended on the free tier) and set it in `.env.local` and on Vercel.
-2. Record real fixtures. On a machine with Docker: kind plus Online Boutique or the OpenTelemetry Demo, then `scripts/inject.sh` for each fault and `scripts/record-fixture.ts`. Aim for at least 10 faults across 3 types.
-3. Re-score everything on the recorded fixtures and update the README numbers.
-4. B3 human baseline: time 3 to 5 people diagnosing 3 incidents with Grafana only.
-5. Deploy to Vercel and check the demo flow on the live URL.
-6. Stretch: postmortem draft from the audit log.
+1. Fix the known live-mode issues above, each with a test.
+2. Run live mode against the full OTel Demo (`deploy/finale/README.md`), then the drills.
+3. Record those runs, score them with `npm run eval:live`, and add the numbers in their own table.
+4. Human baseline: time 3 to 5 people diagnosing 3 incidents with Grafana only.
+5. Connect Google Cloud logs, metrics and traces to investigations.
 
 ## Team setup
 

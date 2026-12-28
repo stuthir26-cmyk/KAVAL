@@ -1,6 +1,8 @@
-# B3 Human Baseline Results (Grafana-Only)
+# Human Baseline Results (Grafana-Only)
 
-**Status:** Pending live volunteer sessions (0 of 3–5 sessions completed as of 30 Nov 2026).  
+> "B3" here means the human baseline. In the eval tables, B3 is the "latest change wins" rule.
+
+**Status:** Pending live volunteer sessions (0 of 3–5 sessions completed as of 28 Dec 2026).  
 **Protocol:** [docs/b3-protocol.md](../docs/b3-protocol.md).  
 **Honesty rule:** Every session run is logged below, including misses and timeouts. Never fabricate or pre-fill participant times.
 

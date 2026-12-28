@@ -2,7 +2,7 @@
 
 Read this first. It is the one-page brief for anyone joining the repo, human or AI assistant: what Kaval is, how the code fits together, how to run and ship it, and the rules the team works by. Details live in the files it links to.
 
-Last updated 26 Dec 2026.
+Last updated 28 Dec 2026.
 
 ## What Kaval is
 
@@ -10,7 +10,7 @@ Kaval is an incident investigator for on-call SREs. When an alert storm hits, it
 
 - **Event:** CodeRed '26, NTT DATA (Niveus) track, PS 02: AI Incident Investigation for Cloud-Native Systems. Round 1 (deck) and Round 2 (online review, 12-13 Dec) are done. The finale sprint is 28-29 Dec 2026.
 - **PS 02 must-haves:** Gemini at runtime, cited evidence, a human approval step, and an eval script compared against a named baseline.
-- **Judging criteria:** problem validation, differentiation, functionality, technical execution, UX, business model.
+- **Judging areas (finale guide):** problem understanding and validation; solution relevance and product value; development progress; technical feasibility and architecture; market and business potential; roadmap and execution plan; team understanding and responsiveness.
 - **Team (GitHub):** `stuthir26-cmyk` (owner), `daivikmank-bit`, `SaishAmbar`, `pavanshenoy21`.
 - **Target app model:** Google's Online Boutique microservices demo (Apache-2.0). Faults are injected with Chaos Mesh manifests in `chaos/`.
 
@@ -32,13 +32,14 @@ If Gemini is missing, rate-limited (429), or times out, Kaval retries 3 times wi
 
 | Path | What it holds |
 |---|---|
-| `src/app/page.tsx`, `src/components/Workspace.tsx` | The single-page UI: incident list, lane chart, verdict, suspects, proposed fix, decision bar, postmortem and Slack boxes |
+| `src/app/page.tsx`, `src/app/login/page.tsx` | Landing page with the playable S04 example; team sign-in |
+| `src/app/workspace/page.tsx`, `src/components/Workspace.tsx`, `IncidentInbox.tsx`, `ServiceMap.tsx` | The investigation workspace: incident list, service map, lane chart, verdict, suspects, proposed fix, decision bar, postmortem and Slack boxes |
 | `src/components/EvidencePanel.tsx`, `Lanes.tsx`, `Icons.tsx` | Evidence drawer + audit log tab, "How it spread" chart, stroke icons |
 | `src/app/globals.css` | All styling and design tokens |
 | `src/app/api/investigate` | Runs an investigation; signs the proposed fix |
 | `src/app/api/action`, `action/apply` | Approve/block the fix; simulated apply (real apply only locally with `KAVAL_ALLOW_APPLY=true`) |
 | `src/app/api/decision` | Confirm / correct / reject the diagnosis |
-| `src/app/api/audit`, `postmortem`, `slack`, `scenarios`, `health` | Audit log read, cited postmortem draft, Slack approval card, fixture list, status |
+| `src/app/api/audit`, `postmortem`, `slack`, `scenarios`, `health` | Audit log read, cited postmortem draft, Slack alert card (approving from Slack is off), fixture list, status |
 | `src/lib/analysis.ts` | Who-broke-first ranking (no AI) |
 | `src/lib/investigate.ts`, `agent.ts`, `gemini.ts`, `tools.ts` | Gemini hypothesis tournament, tool-calling round, read-only test tools |
 | `src/lib/ledger.ts`, `validate.ts` | Evidence ledger and citation lock |
@@ -55,7 +56,7 @@ If Gemini is missing, rate-limited (429), or times out, Kaval retries 3 times wi
 | `src/fixtures/` | 14 synthetic scenarios (S01–S12, D1–D2) used in replay mode |
 | `scripts/` | `eval.ts`, `test.ts`, `gen-fixtures.ts`, `record-fixture.ts`, `inject.sh`, `otel/` stack scripts |
 | `eval/` | Rule-based results (`eval/results.*`) and Gemini results (`eval/gemini/`) |
-| `docs/` | PRD, implementation plan, per-person plans, scenarios, B3 human-baseline protocol, progress notes |
+| `docs/` | PRD, implementation plan, per-person plans, scenarios, human-baseline protocol, progress notes |
 
 ## Run, test, evaluate
 
@@ -102,6 +103,7 @@ All numbers are on the 14 **synthetic** scenarios (12 faults across crash, laten
 | Kaval, rule-based only | 14/14 | Synthetic cascades are clean, so this flatters the ranking |
 | Kaval + Gemini 3.5 Flash-Lite, 3 runs each | 42/42 | ~4.3 s, ~6.5k tokens, ~$0.004 per incident, citation validity 0.92 |
 | B1: raw logs pasted into Gemini | 14/14 | 8.9k tokens per incident, no citations |
+| B3: latest change wins | 10/14 | No AI |
 | B2: most alerts wins | 6/14 | No AI |
 
 Log volume (`eval/volume.md`): at 20x logs (~4,250 lines) B1 would need ~122k tokens, gets cut to the newest lines, and loses the broken service's first error in 7 of 7 incidents that log one. Kaval sends the same ~2.5k-token ledger at every volume and stays 14/14 (rule-based).
@@ -110,9 +112,9 @@ Demo extras: **Judge mode** (Demo menu) lets a viewer pick the broken service be
 
 Safety: 7 of 7 unsafe commands blocked; apply without approval refused. Kaval sends Gemini 0.36% of the raw telemetry items. Kaval's edge over B1 is cause type, checkable citations, fallbacks, safety and lower token use, not raw top-1 on synthetic data.
 
-**Live mode (26 Dec, for the finale):** built and tested end to end on a local k3s cluster with a stand-in shop: alert → Kaval names payment (decoy ignored) → approved on a phone → real `kubectl scale` with the restricted account → recovered. The full OTel Demo run and the 15-run live eval happen on the demo laptop (`deploy/finale/README.md`).
+**Live mode (26 Dec, for the finale):** built and tested end to end on a local k3s cluster with a stand-in shop: alert → Kaval names payment (decoy ignored) → approved on a phone → real `kubectl scale` with the restricted account → recovered. The full OTel Demo run and the 15-run live eval have not been done yet (`deploy/finale/README.md`).
 
-**Not done yet:** recorded fixtures from a real cluster (needs Docker/kind: `scripts/inject.sh` then `scripts/record-fixture.ts`), live apply against a real cluster, and B3 human-baseline sessions (`docs/b3-protocol.md`). See `docs/PROGRESS.md` for the full list.
+**Not done yet:** recorded fixtures from a real cluster (needs Docker/kind: `scripts/inject.sh` then `scripts/record-fixture.ts`), live mode against the full OTel Demo, and human-baseline sessions (`docs/b3-protocol.md`). See `docs/PROGRESS.md` for the full list.
 
 ## UI rules (binding, set by STUTHI)
 
@@ -134,7 +136,8 @@ Safety: 7 of 7 unsafe commands blocked; apply without approval refused. Kaval se
 
 ## Known limitations
 
-- Fixtures are synthetic; real recordings are the top priority before the finale.
+- Fixtures are synthetic; no real recordings yet.
+- Live mode has known issues that are not fixed yet, listed in the README under "Limitations and known failures".
 - The audit log is durable only once Upstash Redis is attached on Vercel; otherwise it lives per instance plus a browser copy.
 - Free-tier Gemini requests may be used by Google, so send only synthetic or team-generated telemetry.
 - The cost column is an estimate from the prices you set.

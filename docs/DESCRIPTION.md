@@ -7,7 +7,7 @@ Gemini-powered incident investigator: rules out suspects one by one, cites the t
 
 ## Why
 
-When one service breaks, its callers break too, and the on-call engineer gets an alert storm. The first 15 to 45 minutes go to finding which service broke first. AI tools that read raw logs tend to blame the loudest service and cite nothing, so the engineer can't trust them at 2 AM.
+When one service breaks, its callers break too, and the on-call engineer gets an alert storm. We assume the first 15 to 45 minutes go to finding which service broke first; we have not validated that yet. AI tools that read raw logs tend to blame the loudest service and cite nothing, so the engineer can't trust them at 2 AM.
 
 ## What it does
 
@@ -24,10 +24,10 @@ CodeRed '26, NTT DATA (Niveus) Track, PS 02: AI Incident Investigation for Cloud
 
 ## Stack
 
-Next.js 16 and TypeScript. Gemini via the `@google/genai` SDK. Target apps are the OpenTelemetry Demo (recorded faults) and an Online Boutique model (synthetic faults). Telemetry comes from Prometheus, Jaeger and OpenSearch, with Chaos-style and flagd fault injection. It runs on localhost or Vercel.
+Next.js 16 and TypeScript. Gemini via the `@google/genai` SDK. Replays use an Online Boutique model with synthetic faults. Live mode targets the OpenTelemetry Demo, with no recorded faults yet. Telemetry comes from Prometheus, Jaeger and OpenSearch, with Chaos-style and flagd fault injection. It runs on localhost or Vercel.
 
 ## Status
 
-This is a prototype. It is not autonomous and not production-ready. The evaluation reports every scenario, including misses, against named baselines. See `eval/results.md`.
+This is a prototype. It is not autonomous and not production-ready. The evaluation reports every scenario, including misses, against named baselines. See `eval/results.md` and `eval/gemini/COMPARISON.md`.
 
 **Suggested GitHub topics:** `sre`, `incident-response`, `root-cause-analysis`, `gemini`, `observability`, `opentelemetry`, `nextjs`, `hackathon`

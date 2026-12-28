@@ -1,6 +1,8 @@
-# B3 Human Baseline Protocol (Grafana-Only Think-Aloud)
+# Human Baseline Protocol (Grafana-Only Think-Aloud)
 
-**Purpose:** Measure how long an engineer takes to diagnose a microservices cascade using standard observability dashboards (Grafana: Prometheus + Loki + Jaeger) without Kaval, and substantiate the 15–45 minute triage bottleneck stated in [PRD.md](PRD.md).
+> "B3" here means the human baseline. In the eval tables, B3 is the "latest change wins" rule.
+
+**Purpose:** Measure how long an engineer takes to diagnose a microservices cascade using standard observability dashboards (Grafana: Prometheus + Loki + Jaeger) without Kaval, and test the assumed 15–45 minute triage bottleneck stated in [PRD.md](PRD.md).
 
 ---
 

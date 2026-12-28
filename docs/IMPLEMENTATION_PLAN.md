@@ -1,5 +1,7 @@
 # Kaval implementation plan
 
+> Written on 30 Nov 2026 and kept as history. For current status see [PROGRESS.md](PROGRESS.md).
+
 This plan turns the [PRD](PRD.md) into work items. Each item lists the files it touches and the check that marks it done. Work runs in order inside each phase. Phases 1 and 2 can overlap.
 
 ## Where we are (30 Nov 2026)
