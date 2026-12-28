@@ -9,7 +9,10 @@ export async function sendEvent(e: Omit<EventBody, "routing_key">): Promise<void
   const url = process.env.KAVAL_EVENTS_URL;
   if (url) {
     const body: EventBody = { ...e, routing_key: process.env.KAVAL_INTEGRATION_KEY ?? "" };
-    await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(6000) }).catch(() => {});
+    // A protected Vercel preview needs Vercel's automation bypass header on server calls.
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (process.env.KAVAL_VERCEL_BYPASS) headers["x-vercel-protection-bypass"] = process.env.KAVAL_VERCEL_BYPASS;
+    await fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(6000) }).catch(() => {});
     return;
   }
   const { ingest, runInvestigation, atlasIntegrationKey } = await import("./oncall");
