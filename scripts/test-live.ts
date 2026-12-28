@@ -14,6 +14,8 @@ import { investigate } from "../src/lib/investigate";
 import { checkPolicy, proposeAction } from "../src/lib/actions";
 import { analyse, rankSuspects } from "../src/lib/analysis";
 import { markSettled, reversibleChange } from "../src/lib/changes";
+import { Ledger } from "../src/lib/ledger";
+import { runTest } from "../src/lib/tools";
 import type { ChangeRecord, ProposedAction, Telemetry } from "../src/lib/types";
 
 const SERVICES = [...OTEL_SERVICES];
@@ -226,6 +228,11 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     // As in live collection: mark with the full list, then hide Kaval's own fix.
     const seen = markSettled(all).filter((c) => !c.by_kaval);
     assert.equal(reversibleChange(seen, "checkout", Date.parse("2026-12-28T21:14:16Z"))?.from_revision, 12);
+    // The evidence cites the change in effect, not the one Kaval already reversed.
+    const t = { start: "2026-12-28T21:05:00Z", step_s: 15, points: 40, services: ["checkout"], topology: { checkout: [] }, metrics: {}, logs: [], spans: [], events: [], alerts: [], missing: [], changes: seen } as Telemetry;
+    const ledger = new Ledger();
+    assert.match(runTest({ tool: "recent_change", args: { service: "checkout" }, claim: "" }, t, analyse(t), ledger).finding, /at 21:14:12/);
+    assert.match(ledger.items[0].text, /20:57:46.*already reversed/);
     // Right after Kaval's fix nothing is left to undo.
     assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
   });

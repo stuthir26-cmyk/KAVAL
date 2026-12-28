@@ -16,11 +16,12 @@ spec:
     spec:
       containers:
         - name: payment
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: payment }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - { name: FRAUD_URL, value: "http://fraud:8080/v1/check" }
             - name: ATLAS_TOKEN
               valueFrom:

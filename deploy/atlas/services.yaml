@@ -16,11 +16,12 @@ spec:
     spec:
       containers:
         - name: storefront
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: storefront }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - { name: PRICING_URL, value: "http://pricing:8080" }
             - { name: QUOTE_URL, value: "http://quote:8080" }
             - { name: CHECKOUT_URL, value: "http://checkout:8080/checkout" }
@@ -67,11 +68,12 @@ spec:
     spec:
       containers:
         - name: quote
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: quote }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - { name: PRICING_URL, value: "http://pricing:8080" }
             - { name: DB_HOST, value: database }
             - name: DB_PASSWORD
@@ -118,11 +120,12 @@ spec:
     spec:
       containers:
         - name: pricing
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: pricing }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - { name: RISK_URL, value: "http://risk:8080/v1/score" }
             - name: ATLAS_TOKEN
               valueFrom:
@@ -165,11 +168,12 @@ spec:
     spec:
       containers:
         - name: risk
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: risk }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - name: ATLAS_TOKEN
               valueFrom:
                 secretKeyRef: { name: atlas-secrets, key: token }
@@ -211,11 +215,12 @@ spec:
     spec:
       containers:
         - name: checkout
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: checkout }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - { name: POLICY_URL, value: "http://policy:8080" }
             - { name: CUSTOMER_URL, value: "http://customer:8080/v1/profile" }
             - { name: QUOTE_URL, value: "http://quote:8080" }
@@ -262,11 +267,12 @@ spec:
     spec:
       containers:
         - name: customer
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: customer }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - name: ATLAS_TOKEN
               valueFrom:
                 secretKeyRef: { name: atlas-secrets, key: token }
@@ -308,11 +314,12 @@ spec:
     spec:
       containers:
         - name: fraud
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: fraud }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - name: ATLAS_TOKEN
               valueFrom:
                 secretKeyRef: { name: atlas-secrets, key: token }
@@ -354,11 +361,12 @@ spec:
     spec:
       containers:
         - name: policy
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: policy }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - { name: DOCUMENTS_URL, value: "http://documents:8080/v1/render" }
             - { name: DB_HOST, value: database }
             - name: DB_PASSWORD
@@ -405,11 +413,12 @@ spec:
     spec:
       containers:
         - name: documents
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: documents }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - name: ATLAS_TOKEN
               valueFrom:
                 secretKeyRef: { name: atlas-secrets, key: token }
@@ -451,11 +460,12 @@ spec:
     spec:
       containers:
         - name: claims
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: claims }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - { name: POLICY_URL, value: "http://policy:8080" }
             - { name: NOTIFICATION_URL, value: "http://notification:8080/v1/send" }
             - { name: DB_HOST, value: database }
@@ -503,11 +513,12 @@ spec:
     spec:
       containers:
         - name: notification
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:
             - { name: ROLE, value: notification }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
             - name: ATLAS_TOKEN
               valueFrom:
                 secretKeyRef: { name: atlas-secrets, key: token }
@@ -549,7 +560,7 @@ spec:
     spec:
       containers:
         - name: traffic
-          image: atlas:v3
+          image: atlas:v4
           ports:
             - containerPort: 8080
           env:

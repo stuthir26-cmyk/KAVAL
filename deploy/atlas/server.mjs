@@ -13,7 +13,8 @@
 // Addresses come from environment variables, so a bad release is just a bad setting.
 // Everything is fake: customers, cards, policies and claims.
 
-import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -24,7 +25,55 @@ if (!ATLAS_TOKEN || ATLAS_TOKEN.length < 32) throw Error("ATLAS_TOKEN needs 32 o
 
 const id = (prefix) => prefix + "-" + randomUUID().slice(0, 8).toUpperCase();
 const log = (level, msg, extra = {}) =>
-  console.log(JSON.stringify({ ts: new Date().toISOString(), level, service: ROLE, msg, ...extra }));
+  console.log(JSON.stringify({ ts: new Date().toISOString(), level, service: ROLE, msg, ...extra, trace_id: current.getStore()?.trace }));
+
+// ---- traces: one span per request (and per database query), sent to Jaeger as OpenTelemetry
+
+const TRACES = process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+const current = new AsyncLocalStorage(); // the span this code is running inside
+let spans = [];
+
+/** Starts a span. Its parent comes from the caller's traceparent header, or from this request. */
+function span(name, kind, header) {
+  const from = String(header ?? "").match(/^00-([0-9a-f]{32})-([0-9a-f]{16})-/);
+  const outer = current.getStore();
+  const s = {
+    trace: from?.[1] ?? outer?.trace ?? randomBytes(16).toString("hex"),
+    id: randomBytes(8).toString("hex"),
+    parent: from?.[2] ?? outer?.id,
+  };
+  const start = Date.now();
+  const clock = performance.now();
+  s.end = (failed, attributes) => {
+    if (!TRACES || spans.length >= 1000) return;
+    spans.push({
+      traceId: s.trace,
+      spanId: s.id,
+      ...(s.parent ? { parentSpanId: s.parent } : {}),
+      name,
+      kind,
+      startTimeUnixNano: `${start}000000`,
+      endTimeUnixNano: `${Math.round(start + performance.now() - clock)}000000`,
+      attributes: Object.entries(attributes)
+        .filter(([, v]) => v !== undefined)
+        .map(([key, v]) => ({ key, value: { stringValue: String(v) } })),
+      status: failed ? { code: 2 } : {},
+    });
+  };
+  return s;
+}
+if (TRACES)
+  setInterval(async () => {
+    if (!spans.length) return;
+    const batch = spans;
+    spans = [];
+    const resource = { attributes: [{ key: "service.name", value: { stringValue: ROLE } }] };
+    const body = JSON.stringify({ resourceSpans: [{ resource, scopeSpans: [{ scope: { name: "atlas" }, spans: batch }] }] });
+    // Traces are a nice-to-have: if Jaeger is down they are dropped, and customers never notice.
+    await fetch(TRACES, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(2000) })
+      .then((r) => r.arrayBuffer())
+      .catch(() => {});
+  }, 2000).unref();
 
 class Failure extends Error {
   constructor(status, message) {
@@ -72,11 +121,16 @@ function metrics() {
 
 // ms must be longer than the time the other service may spend on its own calls.
 async function call(url, data, ms = 2500) {
+  const here = current.getStore();
   let res;
   try {
     res = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer " + ATLAS_TOKEN },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + ATLAS_TOKEN,
+        ...(here ? { traceparent: `00-${here.trace}-${here.id}-01` } : {}),
+      },
       body: JSON.stringify(data),
       signal: AbortSignal.timeout(ms),
     });
@@ -108,6 +162,8 @@ function table(name) {
     };
   }
   const query = async (sql, values) => {
+    const s = span("postgres " + sql.split(" ")[0] + " " + name, 3);
+    let failed = true;
     try {
       if (!pool) {
         const { default: pg } = await import("pg");
@@ -126,10 +182,14 @@ function table(name) {
         await pool.query(`CREATE TABLE IF NOT EXISTS ${name} (id text PRIMARY KEY, data jsonb NOT NULL)`);
         tables.set(name, true);
       }
-      return (await pool.query(sql, values)).rows[0]?.data ?? null;
+      const { rows } = await pool.query(sql, values);
+      failed = false;
+      return rows[0]?.data ?? null;
     } catch (e) {
       log("error", `Database query on ${name} failed: ${e.code || e.message}`);
       throw new Failure(503, "The database did not answer");
+    } finally {
+      s.end(failed, { "db.system": "postgresql" });
     }
   };
   const get = (key) => query(`SELECT data FROM ${name} WHERE id = $1`, [key]);
@@ -330,25 +390,33 @@ const server = createServer(async (req, res) => {
     }
   }
 
+  // The page polls /status constantly; counting or tracing it would hide failed purchases.
+  const quiet = path === "/status";
   const started = performance.now();
   const key = req.method + " " + path;
-  let out;
-  try {
-    const open = services[ROLE].public ?? {};
-    const isPublic = Object.hasOwn(open, key);
-    if (!isPublic && req.headers.authorization !== "Bearer " + ATLAS_TOKEN)
-      throw new Failure(403, "Private service");
-    const run = isPublic ? open[key] : Object.hasOwn(services[ROLE], key) ? services[ROLE][key] : null;
-    if (typeof run !== "function") throw new Failure(404, "Unknown route " + key);
-    out = await run(req.method === "POST" ? await read(req) : {});
-  } catch (e) {
-    res.statusCode = e.status ?? 500;
-    if (e.status === undefined) log("error", e.message);
-    else if (e.status < 500) log("warn", `${key} answered HTTP ${e.status}: ${e.message}`);
-    out = { ...e.extra, error: e.status ? e.message : "Service unavailable" };
-  }
-  // The page polls /status constantly; counting it would hide failed purchases.
-  if (path !== "/status") record(res.statusCode, performance.now() - started);
+  const s = quiet ? null : span(key, 2, req.headers.traceparent);
+  const handle = async () => {
+    let body = {};
+    try {
+      const open = services[ROLE].public ?? {};
+      const isPublic = Object.hasOwn(open, key);
+      if (!isPublic && req.headers.authorization !== "Bearer " + ATLAS_TOKEN) throw new Failure(403, "Private service");
+      const run = isPublic ? open[key] : Object.hasOwn(services[ROLE], key) ? services[ROLE][key] : null;
+      if (typeof run !== "function") throw new Failure(404, "Unknown route " + key);
+      if (req.method === "POST") body = await read(req);
+      const out = await run(body);
+      s?.end(false, { "http.response.status_code": 200, "atlas.ref": out?.ref ?? body.ref });
+      return out;
+    } catch (e) {
+      res.statusCode = e.status ?? 500;
+      if (e.status === undefined) log("error", e.message);
+      else if (e.status < 500) log("warn", `${key} answered HTTP ${e.status}: ${e.message}`);
+      s?.end(res.statusCode >= 500, { "http.response.status_code": res.statusCode, "atlas.ref": e.extra?.ref ?? body.ref, "error.message": e.message });
+      return { ...e.extra, error: e.status ? e.message : "Service unavailable" };
+    }
+  };
+  const out = await (s ? current.run(s, handle) : handle());
+  if (!quiet) record(res.statusCode, performance.now() - started);
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(out));
 });

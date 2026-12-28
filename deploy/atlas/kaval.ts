@@ -3,7 +3,7 @@
 //   npm run build && npm run atlas
 //
 // It signs in to the cluster as the restricted "kaval" account (kaval-access.yaml), opens a
-// private tunnel to Prometheus, and hands Prometheus's alerts to Kaval's webhook.
+// private tunnels to Prometheus and Jaeger, and hands Prometheus's alerts to Kaval's webhook.
 
 import { loadEnvConfig } from "@next/env";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 
 const APP = Number(process.env.KAVAL_APP_PORT || 3290);
 const PROM = Number(process.env.KAVAL_PROM_PORT || 9390);
+const JAEGER = Number(process.env.KAVAL_JAEGER_PORT || 16686);
 const CONTEXT = process.env.KAVAL_CONTEXT || "kind-atlas";
 const home = resolve(".kaval/atlas");
 mkdirSync(home, { recursive: true });
@@ -67,10 +68,11 @@ const env: NodeJS.ProcessEnv = {
   KAVAL_COOKIE_SECURE: "false",
   KAVAL_DATA_DIR: join(home, "data"),
   PROM_URL: `http://127.0.0.1:${PROM}`,
+  JAEGER_URL: `http://127.0.0.1:${JAEGER}`,
   NEXT_TELEMETRY_DISABLED: "1",
 };
-// Keep this demo out of the team's online storage and away from other log or trace stores.
-for (const k of ["KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "LOKI_URL", "OPENSEARCH_URL", "JAEGER_URL", "KAVAL_LAB_TOKEN"])
+// Keep this demo out of the team's online storage and away from other log stores.
+for (const k of ["KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "LOKI_URL", "OPENSEARCH_URL", "KAVAL_LAB_TOKEN"])
   delete env[k];
 
 const children = new Set<ChildProcess>();
@@ -84,16 +86,17 @@ function stop(code = 0) {
 process.on("SIGINT", () => stop());
 process.on("SIGTERM", () => stop());
 
-/** The tunnel ends whenever the Prometheus pod is replaced, so open it again. */
-function tunnel() {
-  const c = spawn("kubectl", ["--context", CONTEXT, "port-forward", "-n", "atlas", "svc/prometheus", `${PROM}:9090`], { stdio: "ignore" });
+/** A tunnel ends whenever its pod is replaced, so open it again. */
+function tunnel(service: string, ports: string) {
+  const c = spawn("kubectl", ["--context", CONTEXT, "port-forward", "-n", "atlas", `svc/${service}`, ports], { stdio: "ignore" });
   children.add(c);
   c.on("exit", () => {
     children.delete(c);
-    if (!stopping) setTimeout(tunnel, 1000);
+    if (!stopping) setTimeout(() => tunnel(service, ports), 1000);
   });
 }
-tunnel();
+tunnel("prometheus", `${PROM}:9090`);
+tunnel("jaeger", `${JAEGER}:16686`);
 
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(APP)], { env, stdio: "inherit" });
 children.add(next);
@@ -139,4 +142,4 @@ async function relay() {
 }
 setTimeout(relay, 4000);
 
-console.log(`\n Kaval        http://127.0.0.1:${APP}\n Access codes ${join(home, "access.txt")}  (the last part of each line)\n`);
+console.log(`\n Kaval        http://127.0.0.1:${APP}\n Traces       http://127.0.0.1:${JAEGER}\n Access codes ${join(home, "access.txt")}  (the last part of each line)\n`);

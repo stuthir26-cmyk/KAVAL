@@ -1,5 +1,5 @@
 # One small image for every Atlas service. Build from the repo root:
-#   docker build -f deploy/atlas/Dockerfile -t atlas:v3 .
+#   docker build -f deploy/atlas/Dockerfile -t atlas:v4 .
 FROM node:22-alpine AS deps
 WORKDIR /d
 RUN npm install --no-audit --no-fund @fontsource-variable/geist@6.0.1 pg@8.23.1

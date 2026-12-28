@@ -361,16 +361,18 @@ export function parsePodLog(line: string, services: string[]): LogLine | null {
   if (!m || !service || !Number.isFinite(Date.parse(m[2])) || !m[3].trim()) return null;
   let msg = m[3];
   let level = classifyLevel(msg);
+  let trace: string | undefined;
   try {
-    const j = JSON.parse(msg) as { level?: string; msg?: string; ref?: string };
+    const j = JSON.parse(msg) as { level?: string; msg?: string; ref?: string; trace_id?: string };
     if (typeof j.msg === "string") {
       msg = j.msg + (j.ref ? ` (${j.ref})` : "");
       level = j.level === "error" ? "ERROR" : j.level === "warn" ? "WARN" : "INFO";
+      if (/^[0-9a-f]{32}$/.test(j.trace_id ?? "")) trace = j.trace_id;
     }
   } catch {
     /* plain text */
   }
-  return { ts: new Date(m[2]).toISOString(), service, level, msg: msg.slice(0, 400) };
+  return { ts: new Date(m[2]).toISOString(), service, level, msg: msg.slice(0, 400), ...(trace ? { trace_id: trace } : {}) };
 }
 
 /** Logs straight from the cluster, for apps without a log store. Only pods that still exist. */

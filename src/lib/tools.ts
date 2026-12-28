@@ -113,7 +113,10 @@ function runTestRaw(test: FalsificationTest, t: Telemetry, a: Analysis, l: Ledge
       const ch = t.changes.filter((c) => c.service === service && indexAt(t, c.ts) <= ref && ref - indexAt(t, c.ts) <= 120);
       if (!ch.length) return { ...base, passed: false, finding: `No change to ${service} in the 30 minutes before its onset.` };
       const ids = addChangeEvidence(l, t, service);
-      return { ...base, passed: true, evidence_ids: ids, finding: `${ch[0].kind} change on ${service} at ${hhmmss(ch[0].ts)}: ${ch[0].detail}.` };
+      // Live clusters mark reversed changes; then cite the one still in effect. Recorded incidents
+      // have no marks and keep citing the first, so the published evaluation stays comparable.
+      const cited = (ch.some((c) => c.settled) && ch.filter((c) => !c.settled).at(-1)) || ch[0];
+      return { ...base, passed: true, evidence_ids: ids, finding: `${cited.kind} change on ${service} at ${hhmmss(cited.ts)}: ${cited.detail}.` };
     }
     case "k8s_event": {
       const given = String(test.args.reason ?? "").trim();
