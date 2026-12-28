@@ -68,7 +68,7 @@ const K = {
   lastCheck: "atlas:last-check",
   policy: (q: string) => `atlas:policy:${q}`,
 };
-export const ATLAS_KEYS = [K.release, K.releases, K.checks, K.purchases, K.blocked, K.lastCheck, "atlas:alerted"];
+export const ATLAS_KEYS = [K.release, K.releases, K.checks, K.purchases, K.blocked, K.lastCheck, "atlas:alerted", "atlas:outbox"];
 
 const id = (p: string, n = 4) => `${p}-${randomBytes(n).toString("hex").toUpperCase()}`;
 const now = () => new Date().toISOString();

@@ -4,9 +4,25 @@
 
 import { after } from "next/server";
 import type { EventBody } from "./oncall";
+import { push, many } from "./kv";
+
+const OUTBOX = "atlas:outbox";
+
+/** Takes every waiting event, oldest first, and empties the outbox. */
+export async function drainOutbox(): Promise<EventBody[]> {
+  const [list] = (await many([["LRANGE", OUTBOX, "0", "-1"], ["DEL", OUTBOX]])) as [string[] | null];
+  return (list ?? []).map((v) => JSON.parse(v) as EventBody).reverse();
+}
 
 export async function sendEvent(e: Omit<EventBody, "routing_key">): Promise<void> {
   const url = process.env.KAVAL_EVENTS_URL;
+  if (url === "pull") {
+    // Kaval's preview sits behind Vercel sign-in, so Atlas can't call it. Atlas keeps the
+    // same Events API v2 message in an outbox and Kaval collects it on its next check.
+    const body: EventBody = { ...e, routing_key: process.env.KAVAL_INTEGRATION_KEY ?? "" };
+    await push(OUTBOX, body, 50);
+    return;
+  }
   if (url) {
     const body: EventBody = { ...e, routing_key: process.env.KAVAL_INTEGRATION_KEY ?? "" };
     // A protected Vercel preview needs Vercel's automation bypass header on server calls.

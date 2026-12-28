@@ -2,7 +2,9 @@
 // ops API with the ops token. Without it (one app on a laptop), the same functions
 // are called directly.
 
+import { after } from "next/server";
 import * as atlas from "./atlas";
+import { ingest, runInvestigation, type EventBody } from "./oncall";
 import type { OpsTelemetry, Release, RepairResult, BlockedRelease } from "./atlas";
 
 const base = () => process.env.ATLAS_URL?.replace(/\/$/, "");
@@ -24,7 +26,17 @@ export const atlasRemote = () => Boolean(base());
 export const atlasSiteUrl = () => `${base() ?? ""}/atlas`;
 
 export async function probe(): Promise<void> {
-  if (base()) await ops("probe", {});
+  if (base()) {
+    const r = await ops<{ events?: EventBody[] }>("probe", {});
+    // Events Atlas queued for us (pull mode) go through the same intake as a push.
+    for (const e of r.events ?? []) {
+      const res = await ingest(e);
+      if (res.investigate) {
+        const id = res.investigate;
+        after(() => runInvestigation(id));
+      }
+    }
+  }
   else await (await import("./monitor")).probeAndAlert();
 }
 export async function telemetry(): Promise<OpsTelemetry> {
