@@ -8,6 +8,7 @@ Built for CodeRed '26, NTT DATA (Niveus) Track, PS 02: AI Incident Investigation
 
 ## Who it is for
 
+
 One user: the on-call SRE at a mid-size company running 30 to 80 microservices on Kubernetes. One bottleneck: the early part of an incident (we assume 15 to 45 minutes, not yet validated), spent working out which service actually broke while an alert storm points everywhere. One outcome we measure: top-1 root-cause accuracy and time to diagnosis, compared with named baselines.
 
 ## How it works
