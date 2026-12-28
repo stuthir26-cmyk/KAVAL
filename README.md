@@ -45,6 +45,8 @@ We call Gemini through the Gemini API with the official `@google/genai` SDK and 
 
 Open `/` for the introduction and playable S04 example, `/workspace` for the incident list or `/workspace?incident=S04` to share a replay. The service map shows calls from caller to dependency. The first abnormal signal and Kaval's eventual verdict have separate labels. Alert counts accumulate through the selected sample. The bars under the map show alerts per sample. The highlighted nodes show which services have crossed a threshold so far. Use Lanes to see the original chart.
 
+Toggle the incident list with **Incidents** or **Ctrl+B** (**⌘B** on Mac). The browser remembers the desktop layout. Press **/** to search by ID, title or alerting service. Use **↑** and **↓** to move between matches, **Enter** to open one and **Esc** to clear the search. On phones, the list closes when you choose an incident.
+
 Select a service to inspect error rate, p95 latency and onset time. After an investigation, expand its evidence to inspect the findings. The live sheet uses the snapshot saved with an investigation. If no snapshot is available, the map offers a retry without interrupting the live controls.
 
 Public replays remain available without a session. The `/login` page uses the existing team access codes and signed session cookie. Configure `KAVAL_ACCESS_CODES` with comma-separated `name:role:code` entries and set a private `KAVAL_SECRET` in the server environment. Use a unique code per person. Roles are viewer and approver. Without configured codes the page directs visitors to the replay demo. See [the live runbook](deploy/finale/README.md) for cluster setup. No live permissions are granted by replay access.

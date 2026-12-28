@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuditEntry, Verdict, Hypothesis } from "@/lib/types";
 import EvidencePanel from "./EvidencePanel";
-import { LiveInbox, LiveSheet, useLive } from "./LiveView";
+import { LiveSheet, useLive } from "./LiveView";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ChevronDown, History, SlidersHorizontal, ScanSearch } from "lucide-react";
+import { History, SlidersHorizontal, ScanSearch } from "lucide-react";
+import IncidentInbox, { useIncidentInbox } from "./IncidentInbox";
 import Brand from "./Brand";
 import Account from "./Account";
 import type { Lanes as LanesData } from "@/lib/lanes";
@@ -14,7 +15,7 @@ import { IconFail, IconPass, IconUnknown, IconWarn } from "./Icons";
 
 const ServiceMap = dynamic(() => import("./ServiceMap"));
 
-interface ScenarioSummary {
+export interface ScenarioSummary {
   id: string;
   title: string;
   dataset?: "recorded" | "synthetic";
@@ -33,7 +34,7 @@ interface Health {
   live_source?: { configured: boolean };
   audit_store?: "database" | "temporary";
 }
-interface CaseState {
+export interface CaseState {
   verdict?: Verdict & { matched_reason?: string };
   error?: string;
   diagnosis?: { decision: "confirm" | "correct" | "reject"; service?: string };
@@ -96,7 +97,8 @@ export default function Workspace() {
   const [busy, setBusy] = useState<string | null>(null);
   const [judgeMode, setJudgeMode] = useState(false);
   const live = useLive();
-  const [inboxOpen,setInboxOpen] = useState(false);
+  const inbox = useIncidentInbox();
+  const { setMobileOpen } = inbox;
   const sheet = useRef<HTMLElement>(null);
   const demoMenu = useRef<HTMLDetailsElement>(null);
   const [liveId, setLiveId] = useState<string | null>(null);
@@ -108,9 +110,9 @@ export default function Workspace() {
       autoPicked.current = newestOpen;
       setLiveId(newestOpen);
       setPanelOpen(false);
-      setInboxOpen(false);
+      setMobileOpen(false);
     }
-  }, [newestOpen]);
+  }, [newestOpen, setMobileOpen]);
   const pickLive = (id: string) => {
     setLiveId(id);
     setPanelOpen(false);
@@ -167,7 +169,7 @@ export default function Workspace() {
       if (e.key === "Escape") {
         setPanelOpen(false);
         if (demoMenu.current) demoMenu.current.open = false;
-        setInboxOpen(false);
+        setMobileOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -179,7 +181,7 @@ export default function Workspace() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", outside);
     };
-  }, []);
+  }, [setMobileOpen]);
 
   const scenario = scenarios?.find((s) => s.id === selectedId) ?? null;
   const cs: CaseState = (selectedId && cases[selectedId]) || {};
@@ -253,7 +255,7 @@ export default function Workspace() {
       if (targetId) {
         setLiveId(null);
         setSelectedId(targetId);
-        setInboxOpen(false);
+        setMobileOpen(false);
         patch(targetId, { verdict, error: undefined });
       }
       const firstCited = verdict.claims.find((c) => c.verified)?.evidence_ids[0] ?? verdict.evidence[0]?.id ?? null;
@@ -337,7 +339,7 @@ export default function Workspace() {
     <div className="app">
       <header className="topbar">
         <Brand />
-        <span className="k-section hide-sm">Workspace</span>
+        {inbox.desktopToggle}
         <p className="status-line">
           {health && !health.gemini_configured && <IconWarn />}
           <span className="hide-sm">{live.data?.live ? "Live cluster · " : "Replay · "}</span>
@@ -376,6 +378,7 @@ export default function Workspace() {
         <button
           className="btn btn-quiet"
           onClick={() => {
+            setMobileOpen(false);
             showTab("audit");
             setPanelOpen(true);
           }}
@@ -385,102 +388,52 @@ export default function Workspace() {
         {live.data?.me ? <Account person={live.data.me}/> : <Link className="btn k-login" href="/login">Sign in</Link>}
       </header>
 
-      <div className={`frame${panelOpen ? " with-panel" : ""}`}>
-        {/* ---- incident list */}
-        <button className="btn k-inbox-toggle" aria-expanded={inboxOpen} aria-controls="incident-list" onClick={()=>setInboxOpen(!inboxOpen)}>
-          Incidents <span className="mono">{liveShown ?? selectedId}</span><ChevronDown size={16}/>
-        </button>
-        <nav className="pane pane-left" id="incident-list" data-open={inboxOpen} aria-label="Incidents">
-          <div className="inbox-head">
-            <h2 className="t-label">Incidents</h2>
-            <span className="t-label">Alerts</span>
+      <div className={`frame${panelOpen ? " with-panel" : ""}`} data-collapsed={inbox.collapsed}>
+        <IncidentInbox
+          inbox={inbox}
+          scenarios={scenarios}
+          listError={listError}
+          live={live.data}
+          liveShown={liveShown}
+          selectedId={selectedId}
+          cases={cases}
+          onLive={pickLive}
+          onReplay={(id) => {
+            setLiveId(null);
+            setSelectedId(id);
+            setPanelOpen(false);
+            if (window.innerWidth < 800) window.scrollTo(0, 0);
+          }}
+        >
+          <div className="field" style={{ marginTop: 8 }}>
+            <label htmlFor="match-alert-input" className="sr-only">
+              Paste Alertmanager JSON or alert text
+            </label>
+            <textarea
+              id="match-alert-input"
+              rows={3}
+              maxLength={1200}
+              value={matchAlertText}
+              onChange={(e) => setMatchAlertText(e.target.value)}
+              placeholder="Paste Alertmanager JSON or alert text (e.g. [FIRING] HighErrorRate checkoutservice)"
+            />
+            {matchError && (
+              <p className="t-small" role="alert">
+                {matchError}
+              </p>
+            )}
+            <button
+              className="btn btn-primary"
+              onClick={runFromAlert}
+              disabled={!matchAlertText.trim() || loadingId !== null}
+            >
+              {loadingId === "alert-match" ? `Matching… ${elapsed}s` : "Match & investigate"}
+            </button>
           </div>
-          <details className="inbox-paste">
-            <summary>Paste an alert to match</summary>
-            <div className="field" style={{ marginTop: 8 }}>
-              <label htmlFor="match-alert-input" className="sr-only">
-                Paste Alertmanager JSON or alert text
-              </label>
-              <textarea
-                id="match-alert-input"
-                rows={3}
-                maxLength={1200}
-                value={matchAlertText}
-                onChange={(e) => setMatchAlertText(e.target.value)}
-                placeholder="Paste Alertmanager JSON or alert text (e.g. [FIRING] HighErrorRate checkoutservice)"
-              />
-              {matchError && (
-                <p className="t-small" role="alert">
-                  {matchError}
-                </p>
-              )}
-              <button
-                className="btn btn-primary"
-                onClick={runFromAlert}
-                disabled={!matchAlertText.trim() || loadingId !== null}
-              >
-                {loadingId === "alert-match" ? `Matching… ${elapsed}s` : "Match & investigate"}
-              </button>
-            </div>
-          </details>
-          <LiveInbox data={live.data} selected={liveShown} onSelect={id=>{setInboxOpen(false);pickLive(id);}} />
-          {listError && <p className="empty">Couldn&rsquo;t load incidents ({listError}). Check that the server is running, then reload.</p>}
-          {!scenarios && !listError && (
-            <div style={{ display: "grid", gap: 12, padding: 16 }} aria-label="Loading incidents">
-              <div className="skeleton" />
-              <div className="skeleton" />
-              <div className="skeleton" />
-            </div>
-          )}
-          {scenarios && !scenarios.length && <p className="empty">No incidents recorded. Add fixtures to src/fixtures and reload.</p>}
-          {(["recorded", "synthetic"] as const).map((set) => {
-            const list = scenarios?.filter((s) => (s.dataset ?? "synthetic") === set) ?? [];
-            if (!list.length) return null;
-            return (
-              <section key={set} className="inbox-group" aria-labelledby={`inbox-${set}`}>
-                <h3 id={`inbox-${set}`} className="t-label inbox-group-h">
-                  {set === "recorded" ? "Recorded" : "Synthetic"} · {list.length}
-                </h3>
-                <ul className="inbox-list">
-                  {list.map((s) => {
-                    const c = cases[s.id];
-                    return (
-                      <li key={s.id}>
-                        <button
-                          className="inbox-item"
-                          aria-current={!liveShown && s.id === selectedId}
-                          onClick={() => {
-                            setLiveId(null);
-                            setSelectedId(s.id);
-                            setPanelOpen(false);
-                            setInboxOpen(false);
-                            if (window.innerWidth < 800) window.scrollTo(0,0);
-                          }}
-                          title={s.title}
-                        >
-                          <span className="sid">{s.id}</span>
-                          <span className="title">{s.title}</span>
-                          <span className="count num" aria-label={`${s.alerts} alerts`}>
-                            {s.alerts}
-                          </span>
-                          {c?.verdict && (
-                            <span className="done">
-                              <span className="mono">{c.verdict.top?.service ?? "no cause"}</span>
-                              {c.diagnosis ? `, ${c.diagnosis.decision}ed` : ""}
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            );
-          })}
-        </nav>
+        </IncidentInbox>
 
         {/* ---- the incident sheet */}
-        <main className="pane pane-main" ref={sheet}>
+        <main className="pane pane-main" ref={sheet} inert={inbox.mobileOpen}>
           {liveShown && live.data ? (
             <LiveSheet key={liveShown} id={liveShown} data={live.data} refresh={live.refresh} />
           ) : !scenario ? (
