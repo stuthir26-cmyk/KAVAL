@@ -341,7 +341,16 @@ export async function runInvestigation(id: string): Promise<void> {
     await saveInvestigation(rules).catch(() => {});
   }
   if (!process.env.GEMINI_API_KEY) return;
-  const g = await investigate(structuredClone(t), { fast: { timeoutMs: Number(process.env.ATLAS_GEMINI_TIMEOUT_MS ?? 6000) }, history });
+  // Gemini's free tier often answers "503 busy". The rules answer and Approve are already
+  // on screen, so keep asking in the background for up to ~40 s before giving up.
+  const started = Date.now();
+  let g = await investigate(structuredClone(t), { fast: { timeoutMs: Number(process.env.ATLAS_GEMINI_TIMEOUT_MS ?? 8000) }, history });
+  while (g.mode !== "gemini" && Date.now() - started < 30_000) {
+    const open = await getIncident(id);
+    if (!open || open.status === "resolved") return;
+    await new Promise((r) => setTimeout(r, 2000));
+    g = await investigate(structuredClone(t), { fast: { timeoutMs: Number(process.env.ATLAS_GEMINI_TIMEOUT_MS ?? 8000) }, history });
+  }
   const fresh = (await getIncident(id)) ?? inc;
   if (g.mode === "gemini") {
     g.action = atlasAction(g, t, rel.id);
