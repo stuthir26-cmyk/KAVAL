@@ -29,6 +29,8 @@ export interface InvestigateOptions {
   useGemini?: boolean;
   /** Run the function-calling round (default true). */
   agent?: boolean;
+  /** Fast path for a live demo: one try per Gemini call with a short limit, no tool-calling round. */
+  fast?: { timeoutMs: number };
   /** Past investigations to compare with, newest first. */
   history?: Verdict["similar"];
 }
@@ -207,6 +209,9 @@ export async function investigate(t: Telemetry, opts: InvestigateOptions = {}): 
   };
 
   const wantGemini = opts.useGemini !== false;
+  // Fast mode: one retry (1 s wait) for a busy Gemini, then the rules answer stands.
+  const limits = opts.fast ? { timeoutMs: opts.fast.timeoutMs, maxRetries: 1 } : {};
+  if (opts.fast) opts = { ...opts, agent: false };
   let fallbackReason: string | undefined = wantGemini ? undefined : "Gemini disabled for this run.";
   if (wantGemini && !geminiConfigured() && !opts.simulate) fallbackReason = "GEMINI_API_KEY is not set on the server.";
 
@@ -234,6 +239,7 @@ support_ids must be ledger IDs from above.`,
         schema: hypSchema(t.services),
         usage,
         simulate: opts.simulate,
+        ...limits,
       });
 
       // Run every test, and always add onset_order so victims get struck out.
@@ -284,6 +290,7 @@ Mention what is still uncertain, including any missing data. Do not call the cau
         schema: VERDICT_SCHEMA,
         usage,
         simulate: opts.simulate,
+        ...limits,
       });
 
       claims = verdict.claims.slice(0, 6).map((c) => validateClaim(redact(c.text), c.evidence_ids ?? [], ledger.items, t.services));

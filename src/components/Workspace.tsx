@@ -933,7 +933,7 @@ export default function Workspace() {
 }
 
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+export function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <div style={{ minWidth: 0 }}>
       <div className="t-label">{label}</div>
@@ -945,7 +945,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
-function SuspectRow({ h, onOpen, selected }: { h: Hypothesis; onOpen: (id: string) => void; selected: string | null }) {
+export function SuspectRow({ h, onOpen, selected }: { h: Hypothesis; onOpen: (id: string) => void; selected: string | null }) {
   const out = h.status === "ruled_out";
   return (
     <li className={`suspect${out ? " out" : ""}`}>
