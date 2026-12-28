@@ -391,6 +391,7 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
       assert.equal(loser.status, 409);
       const realChanges = readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("scale") && !l.includes("dry-run"));
       assert.equal(realChanges.length, 1, "the cluster is changed once");
+      assert.equal((x.ok ? x : y).incident!.apply!.before_replicas, 0, "the copy count before the fix is kept for undo");
 
       const stale = make("INC-stale", 5); // the copies no longer match what Kaval saw
       list.push({ id: stale.id, source: "live", state: "awaiting_approval", title: "t", alerts: [], times: { alert_at: new Date().toISOString() }, investigation_id: "inv-INC-stale", action: stale.action, log: [] });
@@ -401,6 +402,42 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
       assert.equal(refused.incident!.approval, undefined);
     } finally {
       for (const [k, v] of [["PATH", saved.path], ["KAVAL_SECRET", saved.secret]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  await run("Undo: a scale fix goes back to the earlier copy count, never to 0; a rollback fix goes back to its revision", async () => {
+    const { loadIncidents, recoveryTick } = await import("../src/lib/live/incidents");
+    const saved = { prom: process.env.PROM_URL, up: process.env.KAVAL_GIVE_UP_S };
+    process.env.PROM_URL = "http://127.0.0.1:9"; // nothing listens here, so recovery is never confirmed
+    process.env.KAVAL_GIVE_UP_S = "0";
+    const undoFor = async (cmd: string, apply: { before_replicas?: number; before_revision?: number; after_revision?: number }) => {
+      const at = new Date().toISOString();
+      const id = `INC-undo-${Math.random().toString(36).slice(2, 8)}`;
+      const action: ProposedAction = { id: "A", title: "t", command: "", apply_command: cmd, diff: "", risk: "low", reversible: true, target: { namespace: "otel-demo", deployment: "payment" } };
+      const list = await loadIncidents();
+      list.push({ id, source: "live", state: "checking", title: "t", alerts: [], times: { alert_at: at, applied_at: at }, action, apply, watch: { service: "checkout", metric: "error_rate", baseline: 0, points: [] }, log: [] });
+      const inc = list[list.length - 1];
+      await recoveryTick(id);
+      assert.equal(inc.state, "not_recovered");
+      return inc;
+    };
+    try {
+      const scale = "kubectl scale deployment/payment --replicas=4 -n otel-demo";
+      const up = await undoFor(scale, { before_replicas: 2, before_revision: 4, after_revision: 4 });
+      assert.equal(up.undo?.command, "kubectl scale deployment/payment --replicas=2 -n otel-demo");
+      assert.ok(checkPolicy(up.undo!.command).ok, "the undo is on the allowlist");
+      const fromZero = await undoFor(scale, { before_replicas: 0, before_revision: 4, after_revision: 4 });
+      assert.equal(fromZero.undo, undefined, "undoing to 0 copies would switch the service off again");
+      assert.match(fromZero.log.at(-1)!.text, /person/i);
+      const same = await undoFor(scale, { before_replicas: 4, before_revision: 4, after_revision: 4 });
+      assert.equal(same.undo, undefined, "no undo when nothing would change");
+      const roll = await undoFor("kubectl rollout undo deployment/payment --to-revision=3 -n otel-demo", { before_replicas: 1, before_revision: 4, after_revision: 5 });
+      assert.equal(roll.undo?.command, "kubectl rollout undo deployment/payment --to-revision=4 -n otel-demo");
+    } finally {
+      for (const [k, v] of [["PROM_URL", saved.prom], ["KAVAL_GIVE_UP_S", saved.up]] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }

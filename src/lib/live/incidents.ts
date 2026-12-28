@@ -61,7 +61,7 @@ export interface Incident {
   verdict?: Pick<Verdict, "top" | "confidence" | "mode" | "fallback_reason"> & { evidence_count: number; elapsed_ms: number };
   action?: ProposedAction | null;
   approval?: { by: string; at: string };
-  apply?: { dry_run?: string; output?: string; error?: string; before_revision?: number; after_revision?: number };
+  apply?: { dry_run?: string; output?: string; error?: string; before_replicas?: number; before_revision?: number; after_revision?: number };
   /** The user-facing service whose error rate we follow, and its error rate over time. */
   watch?: { service: string; metric: "error_rate" | "p95_ms"; baseline: number; points: { ts: string; v: number | null }[] };
   recovery?: { status: "checking" | "recovered" | "not_recovered"; normal_since?: string; recovered_in_s?: number; note?: string };
@@ -315,7 +315,7 @@ export async function approveIncident(id: string, by: string): Promise<ApproveRe
   await persist();
 
   const args = action.apply_command.split(" ").slice(1); // the allowlist guarantees plain kubectl, no shell
-  inc.apply = { before_revision: before ? revisionOf(before) : undefined };
+  inc.apply = before ? { before_replicas: before.spec.replicas ?? 1, before_revision: revisionOf(before) } : {};
   try {
     const dry = await run("kubectl", [...args, "--dry-run=server"], { timeout: 20000 });
     inc.apply.dry_run = dry.stdout.trim().slice(0, 600);
@@ -324,7 +324,10 @@ export async function approveIncident(id: string, by: string): Promise<ApproveRe
     const real = await run("kubectl", args, { timeout: 20000 });
     inc.apply.output = real.stdout.trim().slice(0, 600);
     inc.times.applied_at = now();
-    if (target) inc.apply.after_revision = revisionOf(await deployment(target.deployment).catch(() => before!));
+    if (target) {
+      const after = await deployment(target.deployment).catch(() => null);
+      inc.apply.after_revision = after ? revisionOf(after) : undefined;
+    }
     inc.state = "checking";
     inc.recovery = { status: "checking" };
     say(inc, `Applied. Checking recovery: ${Math.round(RECOVER_MS() / 1000)} s of normal ${inc.watch?.metric === "p95_ms" ? "response times" : "error rate"} counts as recovered.`);
@@ -386,6 +389,20 @@ export function isNormal(metric: "error_rate" | "p95_ms", v: number | null, base
   return metric === "error_rate" ? v <= Math.max(0.05, baseline * 2) : v <= Math.max(baseline * 2, baseline + 100);
 }
 
+/**
+ * The command that takes back Kaval's own fix, or null if there is no useful one.
+ * Scaling creates no new revision, so its undo restores the copy count instead. Going back
+ * to 0 copies would switch the service off again, so that is never offered.
+ */
+function undoCommand(inc: Incident): string | null {
+  const dep = inc.action?.target?.deployment;
+  if (!dep || !inc.apply) return null;
+  const { before_replicas: copies, before_revision: before, after_revision: after } = inc.apply;
+  const scaledTo = inc.action!.apply_command.match(/^kubectl scale .*--replicas=(\d+)/)?.[1];
+  if (scaledTo) return copies && copies !== Number(scaledTo) ? `kubectl scale deployment/${dep} --replicas=${copies} -n ${NAMESPACE()}` : null;
+  return before && before !== after ? `kubectl rollout undo deployment/${dep} --to-revision=${before} -n ${NAMESPACE()}` : null;
+}
+
 export async function recoveryTick(id: string) {
   const inc = getIncident(id);
   if (!inc || inc.state !== "checking" || !inc.watch || !inc.times.applied_at) return;
@@ -419,12 +436,11 @@ export async function recoveryTick(id: string) {
   } else if (Date.now() - applied >= GIVE_UP_MS()) {
     rec.status = "not_recovered";
     inc.state = "not_recovered";
-    const dep = inc.action?.target?.deployment;
-    const rev = inc.apply?.before_revision;
-    if (dep && rev) inc.undo = { command: `kubectl rollout undo deployment/${dep} --to-revision=${rev} -n ${NAMESPACE()}` };
+    const undo = undoCommand(inc);
+    if (undo) inc.undo = { command: undo };
     const after = `${Math.round(GIVE_UP_MS() / 1000)} s after the fix`;
     rec.note = v === null ? `Could not confirm recovery ${after}: no monitoring data for ${w.service}.` : `Not back to normal ${after}.`;
-    say(inc, `${rec.note} ${inc.undo ? "Kaval offers to undo its own fix." : ""}`.trim());
+    say(inc, `${rec.note} ${inc.undo ? "Kaval offers to undo its own fix." : "There is no useful undo, so a person needs to take over."}`);
   } else {
     schedule(id, 5000, () => recoveryTick(id));
   }
