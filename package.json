@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "phase2": "tsx lab/start.ts",
+    "review:ticketing": "tsx scripts/ticketing-review.ts",
+    "test:ticketing": "tsx scripts/test-ticketing.ts",
     "test:phase2": "tsx scripts/test-insurance.ts",
     "dev": "next dev",
     "build": "next build",

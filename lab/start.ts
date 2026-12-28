@@ -43,9 +43,10 @@ for (const k of [
 ])
   delete (env as NodeJS.ProcessEnv)[k];
 const children: ReturnType<typeof spawn>[] = [];
-function start(args: string[]) {
+const ticketToken = key();
+function start(args: string[], environment: NodeJS.ProcessEnv = env) {
   const child = spawn(process.execPath, args, {
-    env,
+    env: environment,
     stdio: "inherit",
     windowsHide: true,
   });
@@ -69,12 +70,34 @@ console.log(
     appPort +
     "/recovery\n Insurer " +
     shop +
+    "\n Night Shift " +
+    base +
+    (Number(process.env.KAVAL_LAB_PORT || 4280) + 3) +
     "\n Local access codes in " +
     file +
     "\n",
 );
 for (const name of ["payments", "insurer", "monitor"])
   start(["--import", "tsx", "lab/" + name + ".ts"]);
+// Customer service gets only its own loopback secret and no model or operator credentials.
+const ticketEnv: NodeJS.ProcessEnv = {
+  NODE_ENV: process.env.NODE_ENV,
+  PATH: process.env.PATH,
+  SystemRoot: process.env.SystemRoot,
+  TEMP: process.env.TEMP,
+  TMP: process.env.TMP,
+  HOME: process.env.HOME,
+  KAVAL_LAB_PORT: process.env.KAVAL_LAB_PORT,
+  KAVAL_LAB_DIR: home,
+  KAVAL_LAB_TOKEN: ticketToken,
+};
+start(["--import", "tsx", "lab/ticketing/server/index.ts"], ticketEnv);
+start(["--import", "tsx", "lab/ticketing/monitor.ts"], {
+  ...ticketEnv,
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  GEMINI_MODEL: process.env.GEMINI_MODEL,
+});
+Object.assign(env, { KAVAL_TICKET_TOKEN: ticketToken });
 start([
   "node_modules/next/dist/bin/next",
   process.argv.includes("--built") ? "start" : "dev",
