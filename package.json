@@ -11,7 +11,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx scripts/test.ts && tsx scripts/test-live.ts && tsx scripts/test-map.ts",
+    "test": "tsx scripts/test.ts && tsx scripts/test-live.ts && tsx scripts/test-map.ts && tsx scripts/test-injection.ts",
     "test:live": "tsx scripts/test-live.ts",
     "eval": "tsx scripts/eval.ts",
     "eval:scale": "tsx scripts/scale-eval.ts",

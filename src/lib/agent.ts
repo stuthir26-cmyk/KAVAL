@@ -3,13 +3,13 @@
 // first round. Each call runs against the telemetry source and its result becomes
 // ledger evidence. The loop stops when Gemini answers in text or the budget runs out.
 
-import { promptSafe } from "./injection";
 import type { Content, FunctionDeclaration, Part } from "@google/genai";
 import type { Hypothesis, Telemetry, TestTool, TestResult } from "./types";
 import type { Analysis } from "./analysis";
 import type { Ledger } from "./ledger";
 import { runTest, TOOL_DOCS, K8S_REASONS, PATTERN_HINT, cleanArgs } from "./tools";
 import { generate, type CallOptions } from "./gemini";
+import type { PromptGuard } from "./prompt-guard";
 
 export const STEP_BUDGET = Math.max(1, Math.min(10, Number(process.env.KAVAL_STEP_BUDGET ?? 6) || 6));
 
@@ -49,6 +49,7 @@ export async function runAgent(
   hypotheses: Hypothesis[],
   boardText: string,
   system: string,
+  guard: PromptGuard,
   o: CallOptions,
 ): Promise<AgentStep[]> {
   const steps: AgentStep[] = [];
@@ -96,7 +97,7 @@ When you have nothing useful left to test, reply with one short sentence and no 
         functionResponse: {
           id: call.id,
           name: call.name,
-          response: { result: result.inconclusive ? "inconclusive" : result.passed ? "hypothesis survived" : "hypothesis FAILED", finding: promptSafe(result.finding), evidence_ids: result.evidence_ids },
+          response: { result: result.inconclusive ? "inconclusive" : result.passed ? "hypothesis survived" : "hypothesis FAILED", finding: guard.text(result.finding, result.evidence_ids[0] ?? hypothesis_id), evidence_ids: result.evidence_ids },
         },
       });
     }
