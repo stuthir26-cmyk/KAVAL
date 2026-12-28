@@ -1,3 +1,5 @@
+const embedded = location.pathname === "/embed";
+document.documentElement.classList.toggle("embedded", embedded);
 const el = (id) => document.getElementById(id);
 const art = el("waves");
 for (let i = 0; i < 46; i++) {
@@ -52,8 +54,14 @@ function remaining() {
 function tick() {
   const timer = el("timer");
   timer.hidden = !reservation || !!result;
+  const progress = el("remaining");
+  progress.hidden = timer.hidden;
   if (timer.hidden) return;
   const left = remaining();
+  progress.max = reservation.seconds;
+  progress.value = left;
+  timer.classList.toggle("urgent", left <= 10);
+  progress.classList.toggle("urgent", left <= 10);
   timer.textContent = left
     ? "Held for " +
       Math.floor(left / 60) +
@@ -93,6 +101,16 @@ function render() {
   const done = !!result?.ticket,
     failed = result?.outcome === "expired",
     live = !!reservation && !result;
+  document.body.dataset.step = done
+    ? "receipt"
+    : live
+      ? "checkout"
+      : failed
+        ? "retry"
+        : "select";
+  el("change").hidden = !live;
+  el("change").disabled = busy;
+  el("save").hidden = !done;
   const unavailable = (seat) => taken.includes(seat) || held.includes(seat);
   const lost = failed && unavailable(result.seat);
   if (!live && !done && unavailable(selected)) selected = "";
@@ -143,7 +161,7 @@ function render() {
           ? "Another guest has " +
             result.seat +
             ". Choose a different seat. No charge was made."
-          : active.seconds >= 30
+          : active.version !== result.version && active.seconds >= 30
             ? "Reservations are open. Retry with the same booking reference."
             : "Your reservation ended before checkout. No charge was made. Please retry."
         : "");
@@ -197,7 +215,35 @@ async function refresh() {
     polling = false;
   }
 }
-el("primary").onclick = async () => {
+el("primary").onclick = () => submit(false);
+el("change").onclick = () => submit(true);
+el("save").onclick = () => {
+  if (!result?.ticket) return;
+  const lines = [
+    "NIGHT SHIFT    /    DEMO TICKET",
+    "After Hours",
+    "16 Jan 2027, 8 PM · The Foundry, Bengaluru",
+    "",
+    "Seat " + result.seat,
+    "Ticket " + result.ticket,
+    "Booking " + result.booking,
+    "Confirmed " +
+      new Date(result.at).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+      }) +
+      " IST",
+    "",
+    "Sample admission only. No money was charged.",
+  ];
+  const a = document.createElement("a");
+  a.download = result.ticket + ".txt";
+  a.href = URL.createObjectURL(
+    new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" }),
+  );
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+async function submit(release) {
   if (!state || busy) return;
   if (result?.ticket) {
     clear();
@@ -211,19 +257,26 @@ el("primary").onclick = async () => {
   render();
   try {
     const purchase = reservation && !result;
-    const r = await fetch(purchase ? "/api/confirm" : "/api/hold", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        key,
-        run: state.run,
-        seat: selected,
-        hold: reservation?.hold,
-      }),
-    });
+    const r = await fetch(
+      release ? "/api/relinquish" : purchase ? "/api/confirm" : "/api/hold",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key,
+          run: state.run,
+          seat: selected,
+          hold: reservation?.hold,
+        }),
+      },
+    );
     const body = await r.json();
     if (!r.ok) throw Error(body.error);
-    if (purchase) result = body;
+    if (release) {
+      reservation = undefined;
+      result = undefined;
+      selected = "";
+    } else if (purchase) result = body;
     else {
       result = undefined;
       reservation = body;
@@ -235,9 +288,12 @@ el("primary").onclick = async () => {
   } finally {
     busy = false;
     render();
-    void refresh();
+    await refresh();
+    if (release) el("map").querySelector("button:enabled")?.focus();
+    else if (!el("primary").disabled)
+      el("primary").focus({ preventScroll: true });
   }
-};
+}
 void refresh();
 setInterval(refresh, 1200);
 setInterval(tick, 230);

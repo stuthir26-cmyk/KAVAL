@@ -86,27 +86,42 @@ async function test() {
       other = randomUUID();
     const healthy = await hold(buyer, "C3");
     assert.ok((await confirm(buyer, healthy.hold)).ticket);
-    const bad = await cmd("publish", ready, { seconds: 1 });
-    if (!accepts(1)) {
-      // On the separate fix branch the release preflight must refuse the injected fault.
-      assert.ok(bad.state.blocked);
-      assert.equal(bad.state.active.version, ready.state.active.version);
-      const fixed = await cmd("publish", ready, { seconds: sample.seconds });
-      const checks = runChecks(fixed.state.active, accepts, {
-        original: 3,
-        alternate: 13,
-        elapsed: 4100,
-        label: "Accessible entrance · Gate B",
-      });
-      for (const c of checks) assert.ok(c.pass, c.name);
-      const h = await hold(a);
-      assert.ok((await confirm(a, h.hold)).ticket);
-      console.log(
-        "PASS · checked-in correction blocks an unsafe release, accepts the protected configuration and confirms B12",
-      );
-      return;
-    }
+    assert.equal(
+      (await fetch(url + "/")).headers
+        .get("content-security-policy")
+        ?.includes("frame-ancestors 'none'"),
+      true,
+    );
+    const blockedBefore = await cmd("publish", ready, { seconds: 1 });
+    assert.ok(blockedBefore.state.blocked);
+    assert.equal(
+      blockedBefore.state.active.version,
+      ready.state.active.version,
+    );
+    for (const test of runChecks(
+      { ...ready.state.active, ...sample },
+      accepts,
+      { original: 3, alternate: 13, elapsed: 4100, label: sample.label },
+    ))
+      assert.ok(test.pass, test.name);
+    await assert.rejects(
+      cmd("rehearse", ready, { seconds: 1 }, "viewer"),
+      /Approver/,
+    );
+    await assert.rejects(
+      cmd("rehearse", ready, { seconds: 30 }),
+      /rehearsal fault/,
+    );
+    const cancel = (key: string, hold: string) =>
+      post(url + "/api/relinquish", { run, key, hold });
+    await assert.rejects(cancel(buyer, healthy.hold), /already/);
+    const prior = await hold(a, "B1");
+    await assert.rejects(cancel(b, prior.hold), /session/);
+    await cancel(a, prior.hold);
+    await assert.rejects(confirm(a, prior.hold), /session/);
+    const bad = await cmd("rehearse", ready, { seconds: 1 });
     const first = await hold(a);
+    assert.equal(first.booking, prior.booking);
     await assert.rejects(hold(b), /unavailable/);
     await assert.rejects(confirm(b, first.hold), /session/);
     const second = await hold(b, "B11");
@@ -124,6 +139,10 @@ async function test() {
       "Detection must run with the dashboard closed.",
     );
     const failing = await cmd("view");
+    assert.ok(failing.replay?.verified);
+    assert.equal(failing.replay.before.outcome, "expired");
+    assert.equal(failing.replay.restored.outcome, "confirmed");
+    assert.equal(failing.replay.delay, error.at - error.created);
     const p = failing.proposal!;
     assert.equal(failing.first?.ref, error.ref);
     assert.equal(p.from, 1);
@@ -217,6 +236,7 @@ async function test() {
       at: review.at,
     });
     assert.equal(deployed.state.active.version, review.head);
+    await assert.rejects(cmd("rehearse", deployed, { seconds: 3 }), /baseline/);
     const blocked = await cmd("publish", deployed, { seconds: 13 });
     assert.ok(blocked.state.blocked);
     assert.equal(blocked.state.active.version, review.head);

@@ -434,3 +434,256 @@ footer {
     transition: none;
   }
 }
+.sub-action {
+  display: block;
+  margin: 9px auto 0;
+  padding: 6px 14px;
+  background: transparent;
+  color: #58493d;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 13px;
+}
+button[hidden],
+progress[hidden] {
+  display: none;
+}
+#timer:not([hidden]) {
+  margin-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+#timer.urgent {
+  background: #ffe7d9;
+  color: #973916;
+}
+#remaining {
+  appearance: none;
+  display: block;
+  width: 100%;
+  border: 0;
+  height: 5px;
+  margin-bottom: 14px;
+  border-radius: 0 0 6px 6px;
+  overflow: hidden;
+  background: #e2e5e0;
+  --progress-color: #347755;
+}
+#remaining[hidden] {
+  display: none;
+}
+#remaining.urgent {
+  --progress-color: var(--red);
+}
+#remaining::-webkit-progress-bar {
+  background: #e2e5e0;
+}
+#remaining::-webkit-progress-value {
+  background: var(--progress-color);
+}
+#remaining::-moz-progress-bar {
+  background: var(--progress-color);
+}
+.embedded body {
+  background: #f9f8f3;
+}
+.embedded header {
+  display: none;
+}
+.embedded .wrap {
+  width: min(94%, 660px);
+}
+.embedded .poster {
+  margin: 13px 0 12px;
+  padding: 14px 18px;
+  border-radius: 11px;
+}
+.embedded .poster .meta {
+  font-size: 9px;
+}
+.embedded .poster h1 {
+  font-size: clamp(29px, 6vw, 40px);
+  margin: 3px 0;
+}
+.embedded .poster p {
+  font-size: 11px;
+  max-width: none;
+}
+.embedded .poster p span {
+  display: inline;
+  font-size: 11px;
+  margin: 0 3px;
+}
+.embedded .layout {
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.embedded .venue,
+.embedded .ticket {
+  padding: 14px 17px;
+  border-radius: 12px;
+}
+.embedded .venue h2,
+.embedded .ticket h2 {
+  font-size: 19px;
+}
+.embedded .stage {
+  margin: 12px auto 8px;
+  line-height: 21px;
+}
+.embedded .row button {
+  aspect-ratio: auto;
+  min-height: clamp(26px, 4.7vh, 35px);
+  font-size: 11px;
+}
+.embedded #map {
+  gap: clamp(4px, 1vh, 9px);
+}
+.embedded .legend {
+  margin-top: 12px;
+  gap: 7px 14px;
+}
+.embedded .legend span {
+  font-size: 11px;
+}
+.embedded .ticket .meta,
+.embedded .line:not(.total) {
+  display: none;
+}
+.embedded .ticket h2 {
+  margin: 0;
+}
+.embedded .total {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-size: 16px;
+  float: right;
+}
+.embedded .total b {
+  display: none;
+}
+.embedded .ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 7px;
+}
+.embedded .ticket > :not(h2, .total) {
+  grid-column: 1/-1;
+}
+.embedded #primary {
+  padding: 11px 7px;
+  font-size: 14px;
+  margin-top: 3px;
+}
+.embedded #detail,
+.embedded #reference {
+  margin: 0;
+  font-size: 11px;
+}
+.embedded #reference:empty {
+  display: none;
+}
+.embedded #notice:not(:empty),
+.embedded #timer {
+  margin: 0;
+  padding: 10px 13px;
+}
+.embedded #remaining {
+  margin: -7px 0 0;
+}
+.embedded .sub-action {
+  margin: 0;
+}
+.embedded footer {
+  margin: 10px 0 14px;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 10px;
+}
+.embedded body:is([data-step="checkout"], [data-step="receipt"]) .venue {
+  display: none;
+}
+.embedded body:is([data-step="checkout"], [data-step="receipt"]) .poster {
+  padding-block: 26px;
+}
+.embedded body:is([data-step="checkout"], [data-step="receipt"]) .ticket {
+  padding: 24px;
+  row-gap: 10px;
+}
+.embedded
+  body:is([data-step="checkout"], [data-step="receipt"])
+  .line:first-of-type {
+  display: flex;
+}
+.embedded
+  body:is([data-step="checkout"], [data-step="receipt"])
+  .ticket
+  .line:not(.total) {
+  display: flex;
+  margin: 5px 0;
+  font-size: 14px;
+}
+.embedded body:is([data-step="checkout"], [data-step="receipt"]) .ticket h2 {
+  font-size: 23px;
+}
+.embedded body[data-step="retry"] .legend,
+.embedded body[data-step="retry"] #detail {
+  display: none;
+}
+.embedded #barcode {
+  height: 38px;
+  margin: 4px 0;
+}
+@media (max-height: 585px) {
+  .embedded .poster {
+    margin: 9px 0;
+    padding-block: 10px;
+  }
+  .embedded .poster .meta {
+    display: none;
+  }
+  .embedded .venue,
+  .embedded .ticket {
+    padding-block: 10px;
+  }
+  .embedded .stage {
+    margin: 9px auto 6px;
+    line-height: 17px;
+  }
+  .embedded .legend {
+    margin-top: 9px;
+  }
+  .embedded .ticket {
+    row-gap: 5px;
+  }
+  .embedded .poster h1 {
+    font-size: 30px;
+  }
+}
+@media (max-width: 400px) {
+  .embedded .poster p {
+    font-size: 10px;
+  }
+  .embedded .venue,
+  .embedded .ticket {
+    padding-inline: 9px;
+  }
+  .embedded .row {
+    gap: 2px;
+  }
+  .embedded .legend {
+    gap: 8px;
+  }
+  .embedded .legend span {
+    gap: 3px;
+    font-size: 10px;
+  }
+  .embedded .row button {
+    font-size: 10px;
+  }
+  .embedded #notice:not(:empty) {
+    font-size: 12px;
+  }
+}

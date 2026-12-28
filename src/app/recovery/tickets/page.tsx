@@ -16,11 +16,17 @@ import {
   ShieldCheck,
   Ticket,
   TimerReset,
+  LogOut,
+  Columns2,
+  PanelRightClose,
+  CircleCheck,
+  ChevronDown,
 } from "lucide-react";
 import type { NightView } from "../../../../lab/ticketing/monitor";
 import type { Person } from "@/lib/live/auth";
 import Brand from "@/components/Brand";
 import { Login } from "../Login";
+import { CheckoutEvidence, RecoveryStrip } from "./Evidence";
 import "../lab.css";
 import "./tickets.css";
 
@@ -63,6 +69,8 @@ export default function Tickets() {
     [busy, wait] = useState(""),
     [duration, type] = useState("3"),
     [alternate, change] = useState("7");
+  const [split, splitView] = useState(true);
+  const [mobileShop, showShop] = useState(false);
   const seq = useRef(0),
     locked = useRef(false);
   useEffect(() => {
@@ -109,10 +117,18 @@ export default function Tickets() {
     try {
       const next = await request(op, v, input);
       set(next);
-      if (op === "publish" && !v.state.released)
+      if (op === "rehearse")
         change(next.state.active.seconds === 7 ? "9" : "7");
-      if (op === "release") type("13");
+      if (op === "release") {
+        type("13");
+        window.scrollTo({ top: 0 });
+      }
+      if (op === "prepare")
+        requestAnimationFrame(() =>
+          document.getElementById("review")?.scrollIntoView({ block: "start" }),
+        );
       if (op === "reset") {
+        showShop(false);
         type("3");
         change("7");
       }
@@ -123,6 +139,13 @@ export default function Tickets() {
       wait("");
     }
   }
+  if (!v && !offline)
+    return (
+      <main className="rl ns-loading" aria-busy="true">
+        <Brand />
+        <span>Connecting to the recovery lab…</span>
+      </main>
+    );
   if (!v)
     return (
       <main className="rl">
@@ -155,6 +178,8 @@ export default function Tickets() {
             : s.failed
               ? "Monitoring checkout"
               : "Ready for a rehearsal";
+  const open = v.outcomes.filter((o) => !o.ticket).length;
+  const passes = review?.green.filter((t) => t.pass).length;
   const hasExpiry = s.attempts.some((a) => a.outcome === "expired");
   function action(op: string, name: string, input?: unknown, primary = true) {
     return (
@@ -177,14 +202,14 @@ export default function Tickets() {
             aria-label="Hold duration in seconds"
             type="number"
             min={1}
-            max={900}
+            max={s.released ? 900 : 29}
             value={duration}
             onChange={(e) => type(e.target.value)}
           />{" "}
           s
         </label>
         {action(
-          "publish",
+          s.released ? "publish" : "rehearse",
           s.released ? "Publish release" : "Publish test release",
           { seconds: Number(duration) },
         )}
@@ -192,7 +217,13 @@ export default function Tickets() {
     );
   }
   return (
-    <main className="rl ns">
+    <main
+      className={
+        "rl ns" +
+        (split ? " ns-split" : "") +
+        (mobileShop ? " ns-shop-active" : "")
+      }
+    >
       <header className="rl-top">
         <div className="rl-wrap rl-row">
           <Brand />
@@ -221,6 +252,17 @@ export default function Tickets() {
           >
             <RotateCcw size={17} />
           </button>
+          <button
+            className="rl-icon"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={async () => {
+              await fetch("/api/auth/logout", { method: "POST" });
+              location.reload();
+            }}
+          >
+            <LogOut size={17} />
+          </button>
         </div>
       </header>
       <div className="rl-wrap rl-body">
@@ -243,9 +285,32 @@ export default function Tickets() {
               <span>{s.active.seconds}s holds</span>
             </div>
           </div>
-          <a className="rl-btn" href={v.shop} target="_blank" rel="noreferrer">
-            Open box office <ArrowUpRight size={16} />
-          </a>
+          <div className="ns-tools">
+            <button
+              className="rl-btn ns-switch"
+              aria-pressed={split}
+              onClick={() => splitView((prev) => !prev)}
+            >
+              {split ? <PanelRightClose size={16} /> : <Columns2 size={16} />}{" "}
+              {split ? "Hide checkout" : "Split view"}
+            </button>
+            <a
+              className="rl-btn"
+              href={v.shop}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open box office <ArrowUpRight size={16} />
+            </a>
+          </div>
+        </div>
+        <div className="ns-mobile-tabs" role="group" aria-label="Live views">
+          <button aria-pressed={!mobileShop} onClick={() => showShop(false)}>
+            <Activity size={15} /> Kaval {first && !s.restored && <i />}
+          </button>
+          <button aria-pressed={mobileShop} onClick={() => showShop(true)}>
+            <Ticket size={15} /> Checkout
+          </button>
         </div>
         <ol className="ns-steps">
           {steps.map((name, i) => (
@@ -270,352 +335,409 @@ export default function Tickets() {
           </div>
         )}
         <div className="ns-grid">
-          <div className="ns-col">
-            <section className="rl-card ns-hero">
-              <div className="ns-sub">
-                <span className={stage === 1 ? "ns-red" : "ns-live"}>
-                  <Activity size={15} />
-                  {incident || "Live session"}
-                </span>
-                <code>{s.run}</code>
-              </div>
-              <h2 aria-live="polite">{label}</h2>
-              {!s.paired ? (
-                <>
-                  <p>
-                    Register the local booking service. Kaval can read hold
-                    times, request IDs and release history. An engineer must
-                    grant each repair separately.
-                  </p>
-                  <div className="ns-target">
-                    <LockKeyhole size={16} />
-                    <code>{v.shop}</code> · Read only
-                  </div>
-                  {action("pair", "Connect Night Shift")}
-                </>
-              ) : !s.failed ? (
-                <>
-                  <p>
-                    Publish a short hold and try buying a ticket at the box
-                    office. The current release allows five minutes. The minimum
-                    safe window is 30 seconds.
-                  </p>
-                  {publisher()}
-                </>
-              ) : !first ? (
-                <>
-                  <p>
-                    {hasExpiry
-                      ? "A seat expired, but the release and timing do not support a repair. Keep investigating or start a new rehearsal."
-                      : s.active.seconds < 30
-                        ? "Hold B12 in the box office, wait for the timer to expire, then confirm. Kaval will match the failure to this release."
-                        : "The current duration is within policy. A healthy purchase needs no repair."}
-                  </p>
-                  <a
-                    className="rl-btn"
-                    href={v.shop}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Try a booking <ArrowUpRight size={15} />
-                  </a>
-                </>
-              ) : p ? (
-                <>
-                  <p>
-                    Checkout took{" "}
-                    {((first.at - first.created) / 1000).toFixed(1)}s. The seat
-                    was released after {p.from}s. The previous {p.to}s window
-                    would have covered this purchase.
-                  </p>
-                  <div className="ns-change">
-                    <TimerReset size={22} />
-                    <div>
-                      <small>New reservations only</small>
-                      <strong>
-                        {p.from}s → {p.to}s
-                      </strong>
-                    </div>
-                    <span>
-                      Keep seat assignments
-                      <br />
-                      and entrance label
-                    </span>
-                  </div>
-                  {s.grant ? (
-                    action("restore", "Approve & restore", p)
-                  ) : (
-                    <div className="ns-controls">
-                      {action("grant", "Grant one restore", p)}
-                      {action("restore", "Test denied write", p, false)}
-                    </div>
-                  )}
-                </>
-              ) : !verified ? (
-                <>
-                  <p>
-                    New holds use {s.active.seconds}s. Confirm a separate
-                    booking on isolated inventory before preparing any permanent
-                    change.
-                  </p>
-                  {action("verify", "Verify with test booking")}
-                </>
-              ) : s.released ? (
-                <>
-                  <p>
-                    The reviewed validator is active. Try a different unsafe
-                    duration, then confirm a new ticket on the protected
-                    release.
-                  </p>
-                  {publisher()}
-                  {s.blocked && (
-                    <div className="ns-proof" role="status">
-                      <ShieldCheck size={18} />
-                      {s.blocked}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <p>
-                    Test booking {s.verification?.ref} passed on{" "}
-                    {s.restored?.version}. The customer can retry in the
-                    original tab. Test bookings never count as customer
-                    recoveries.
-                  </p>
-                  {!review ? (
-                    <div className="ns-controls">
-                      <label>
-                        Second unsafe hold{" "}
-                        <input
-                          aria-label="Second unsafe hold"
-                          type="number"
-                          min={1}
-                          max={29}
-                          value={alternate}
-                          onChange={(e) => change(e.target.value)}
-                        />{" "}
-                        s
-                      </label>
-                      {action("prepare", "Prepare correction", {
-                        alternate: Number(alternate),
-                      })}
-                    </div>
-                  ) : (
-                    <a href="#review" className="rl-btn">
-                      Inspect source changes <ChevronRight size={16} />
-                    </a>
-                  )}
-                </>
-              )}
-            </section>
-            {first && (
-              <section className="rl-card">
-                <div className="rl-row">
-                  <h2>Failure evidence</h2>
-                  <code>{first.ref}</code>
+          <div className="ns-operator">
+            <div className="ns-col">
+              <RecoveryStrip view={v} />
+              <section className="rl-card ns-hero">
+                <div className="ns-sub">
+                  <span className={stage === 1 ? "ns-red" : "ns-live"}>
+                    <Activity size={15} />
+                    {incident || "Live session"}
+                  </span>
+                  <code>{s.run}</code>
                 </div>
-                <div className="ns-times">
-                  {[
-                    ["Seat held", first.created],
-                    ["Hold expired", first.expires],
-                    ["Confirm failed", first.at],
-                  ].map(([name, t]) => (
-                    <div key={name}>
-                      <small>{name}</small>
-                      <strong>{clock(Number(t))}</strong>
-                    </div>
-                  ))}
-                </div>
-                <p>
-                  UTC · Seat {first.seat} · {first.booking} · {first.version}
-                </p>
-                <div className="ns-proof">
-                  <ShieldCheck size={16} />
-                  Preserved · {s.active.label}
-                </div>
-              </section>
-            )}
-            {review && (
-              <section className="rl-card ns-review" id="review">
-                <div className="rl-row">
-                  <h2>Release review</h2>
-                  <GitPullRequest size={18} />
-                </div>
-                <p>{review.origin} · Local diff</p>
-                {v.draft && (
-                  <a
-                    className="rl-btn"
-                    target="_blank"
-                    rel="noreferrer"
-                    href={v.draft.url}
-                  >
-                    {v.draft.sameRun
-                      ? "GitHub draft"
-                      : "Matching rehearsal draft"}{" "}
-                    #{v.draft.number}
-                    <ArrowUpRight size={15} />
-                  </a>
-                )}
-                <code>
-                  {review.base} → {review.head}
-                </code>
-                <pre>
-                  {review.diff
-                    .split("\n")
-                    .filter(
-                      (l) =>
-                        !l.startsWith("index ") && !l.startsWith("diff --git"),
-                    )
-                    .map((l, i) => (
-                      <span
-                        key={i}
-                        className={
-                          l.startsWith("+")
-                            ? "ns-live"
-                            : l.startsWith("-")
-                              ? "ns-red"
-                              : ""
-                        }
-                      >
-                        {l + "\n"}
-                      </span>
-                    ))}
-                </pre>
-                <div className="ns-checks">
-                  <b>Same inputs</b>
-                  <b>Before</b>
-                  <b>After</b>
-                </div>
-                {review.green.map((test, i) => (
-                  <div className="ns-checks" key={test.name}>
-                    <span>{test.name}</span>
-                    {[review.red[i], test].map((x, j) => (
-                      <code key={j} className={x.pass ? "ns-live" : "ns-red"}>
-                        {x.pass ? "Pass" : "Fail"}
-                      </code>
-                    ))}
-                  </div>
-                ))}
-                {!s.released && (
+                <h2 aria-live="polite">{label}</h2>
+                {!s.paired ? (
                   <>
                     <p>
-                      Approval reruns the checks and activates this revision on
-                      the local service only.
+                      Connect the booking service to follow a checkout from
+                      reservation to receipt. Each repair needs a separate
+                      grant.
                     </p>
-                    <div className="ns-controls">
-                      {review.ready &&
-                        action("release", "Approve local release", {
-                          head: review.head,
-                          at: review.at,
-                        })}
-                      {action(
-                        "prepare",
-                        "Retest",
-                        { alternate: review.fixture.alternate },
-                        false,
-                      )}
+                    <div className="ns-target">
+                      <LockKeyhole size={16} />
+                      <code>{v.shop}</code> · Read only
                     </div>
+                    {action("pair", "Connect Night Shift")}
+                  </>
+                ) : !s.failed ? (
+                  <>
+                    <p>
+                      Choose a 1–29 second hold for this local rehearsal. Normal
+                      releases enforce a 30-second minimum.
+                    </p>
+                    {publisher()}
+                  </>
+                ) : !first ? (
+                  <>
+                    <p>
+                      {hasExpiry
+                        ? "A seat expired, but the release and timing do not support a repair. Keep investigating or start a new rehearsal."
+                        : s.active.seconds < 30
+                          ? "Hold B12 in the box office, wait for the timer to expire, then confirm. Kaval will match the failure to this release."
+                          : "The current duration is within policy. A healthy purchase needs no repair."}
+                    </p>
+                    <button
+                      className="rl-btn ns-mobile-go"
+                      onClick={() => showShop(true)}
+                    >
+                      Choose a seat <ChevronRight size={16} />
+                    </button>
+                    {!split && (
+                      <a
+                        className="rl-btn ns-switch"
+                        href={v.shop}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Try a booking <ArrowUpRight size={15} />
+                      </a>
+                    )}
+                  </>
+                ) : p ? (
+                  <>
+                    <p>
+                      Seat {first.seat} expired{" "}
+                      {((first.at - first.expires) / 1000).toFixed(2)}s before
+                      confirmation. Kaval replayed the same delay on both
+                      releases.
+                    </p>
+                    <CheckoutEvidence replay={v.replay} />
+                    <div className="ns-change">
+                      <TimerReset size={22} />
+                      <div>
+                        <small>New reservations only</small>
+                        <strong>
+                          {p.from}s → {p.to}s
+                        </strong>
+                      </div>
+                      <span>
+                        Keep seat assignments
+                        <br />
+                        and entrance label
+                      </span>
+                    </div>
+                    {!v.replay?.verified ? (
+                      <p role="alert">
+                        The replay was inconclusive. No repair is available.
+                      </p>
+                    ) : s.grant ? (
+                      action("restore", "Approve & restore", p)
+                    ) : (
+                      <div className="ns-controls">
+                        {action("grant", "Grant one restore", p)}
+                        {action("restore", "Test denied write", p, false)}
+                      </div>
+                    )}
+                  </>
+                ) : !verified ? (
+                  <>
+                    <p>
+                      New holds use {s.active.seconds}s. Confirm a separate
+                      booking on isolated inventory before preparing any
+                      permanent change.
+                    </p>
+                    {action("verify", "Verify with test booking")}
+                  </>
+                ) : s.released ? (
+                  <>
+                    <p>
+                      The reviewed validator is active. Try a different unsafe
+                      duration, then confirm a new ticket on the protected
+                      release.
+                    </p>
+                    {publisher()}
+                    {s.blocked && (
+                      <div className="ns-proof" role="status">
+                        <ShieldCheck size={18} />
+                        {s.blocked}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Test booking {s.verification?.ref} passed on{" "}
+                      {s.restored?.version}.{" "}
+                      {open > 0
+                        ? "Retry the booking in the same checkout. This test leaves the customer case open."
+                        : "All affected customers have confirmed tickets."}
+                    </p>
+                    {open > 0 && (
+                      <button
+                        className="rl-btn ns-mobile-go"
+                        onClick={() => showShop(true)}
+                      >
+                        Retry in checkout <ChevronRight size={16} />
+                      </button>
+                    )}
+                    {!review ? (
+                      <div className="ns-controls">
+                        <label>
+                          Second unsafe hold{" "}
+                          <input
+                            aria-label="Second unsafe hold"
+                            type="number"
+                            min={1}
+                            max={29}
+                            value={alternate}
+                            onChange={(e) => change(e.target.value)}
+                          />{" "}
+                          s
+                        </label>
+                        {action("prepare", "Prepare correction", {
+                          alternate: Number(alternate),
+                        })}
+                      </div>
+                    ) : (
+                      <a href="#review" className="rl-btn">
+                        Inspect source changes <ChevronRight size={16} />
+                      </a>
+                    )}
                   </>
                 )}
               </section>
-            )}
-            <section className="rl-card">
-              <div className="rl-row">
-                <h2>Customer recovery</h2>
-                <span className="ns-sub">
-                  {v.outcomes.filter((o) => o.ticket).length} /{" "}
-                  {v.outcomes.length} complete
-                </span>
-              </div>
-              {!v.outcomes.length ? (
-                <p>No failed bookings in this session.</p>
-              ) : (
-                v.outcomes.map((o) => (
-                  <div className="ns-row" key={o.booking}>
-                    <div>
-                      <b>
-                        {o.seat}
-                        {o.finalSeat && o.seat !== o.finalSeat
-                          ? " → " + o.finalSeat
-                          : ""}
-                      </b>{" "}
-                      <code>{o.booking}</code>
-                    </div>
-                    <span className={o.ticket ? "ns-live" : ""}>
-                      {o.status} {o.ticket}
-                    </span>
+              {first && (
+                <details className="rl-card ns-details">
+                  <summary>
+                    Failure evidence <code>{first.ref}</code>
+                    <ChevronDown size={16} />
+                  </summary>
+                  {!p && <CheckoutEvidence replay={v.replay} />}
+                  <div className="ns-times">
+                    {[
+                      ["Seat held", first.created],
+                      ["Hold expired", first.expires],
+                      ["Confirm failed", first.at],
+                    ].map(([name, t]) => (
+                      <div key={name}>
+                        <small>{name}</small>
+                        <strong>
+                          {new Date(Number(t)).toISOString().slice(11, 23)}
+                        </strong>
+                      </div>
+                    ))}
                   </div>
-                ))
+                  <p>
+                    UTC · Seat {first.seat} · {first.booking} · {first.version}
+                  </p>
+                  <div className="ns-proof">
+                    <ShieldCheck size={16} />
+                    Preserved · {s.active.label}
+                  </div>
+                </details>
               )}
-            </section>
-          </div>
-          <aside className="ns-col">
-            <section className="rl-card">
-              <div className="rl-row">
-                <h2>Repair access</h2>
-                <LockKeyhole size={16} />
-              </div>
-              <p>
-                {s.grant
-                  ? "One restore granted"
-                  : s.restored
-                    ? "Grant consumed · read only"
-                    : s.paired
-                      ? "Monitoring only"
-                      : "Disconnected"}
-              </p>
-              <div className="ns-row">
-                Duration <code>{s.active.seconds}s</code>
-              </div>
-              <div className="ns-row">
-                Seat ownership <code>Protected</code>
-              </div>
-              <div className="ns-row">
-                Source release{" "}
-                <code>{s.released ? "Approved" : "Manual review"}</code>
-              </div>
-            </section>
-            <section className="rl-card">
-              <div className="rl-row">
-                <h2>Activity</h2>
-                <Clock3 size={17} />
-              </div>
-              {!s.audit.length && (
-                <p>Decisions and checkout events appear here.</p>
-              )}
-              <div className="ns-log">
-                {s.audit
-                  .slice()
-                  .reverse()
-                  .map((a, i) => (
-                    <div key={s.audit.length - i}>
-                      <small>
-                        {clock(a.at)} UTC · {a.actor}
-                      </small>
-                      <div>{a.action}</div>
+              {review && (
+                <section className="rl-card ns-review" id="review">
+                  <div className="rl-row">
+                    <h2>Release review</h2>
+                    <GitPullRequest size={18} />
+                  </div>
+                  <div className="ns-sub">
+                    <span className={review.ready ? "ns-live" : "ns-red"}>
+                      <CircleCheck size={16} />
+                      {passes}/{review.green.length} checks passed
+                    </span>
+                    {review.origin}
+                  </div>
+                  {v.draft && (
+                    <a
+                      className="rl-btn"
+                      target="_blank"
+                      rel="noreferrer"
+                      href={v.draft.url}
+                    >
+                      {v.draft.sameRun
+                        ? "GitHub review"
+                        : "Matching GitHub review"}{" "}
+                      #{v.draft.number}
+                      <ArrowUpRight size={15} />
+                    </a>
+                  )}
+                  <code>
+                    {review.base} → {review.head}
+                  </code>
+                  <pre>
+                    {review.diff
+                      .split("\n")
+                      .filter(
+                        (l) =>
+                          !l.startsWith("index ") &&
+                          !l.startsWith("diff --git"),
+                      )
+                      .map((l, i) => (
+                        <span
+                          key={i}
+                          className={
+                            l.startsWith("+")
+                              ? "ns-live"
+                              : l.startsWith("-")
+                                ? "ns-red"
+                                : ""
+                          }
+                        >
+                          {l + "\n"}
+                        </span>
+                      ))}
+                  </pre>
+                  <div className="ns-checks">
+                    <b>Same inputs</b>
+                    <b>Before</b>
+                    <b>After</b>
+                  </div>
+                  {review.green.map((test, i) => (
+                    <div className="ns-checks" key={test.name}>
+                      <span>{test.name}</span>
+                      {[review.red[i], test].map((x, j) => (
+                        <code key={j} className={x.pass ? "ns-live" : "ns-red"}>
+                          {x.pass ? "Pass" : "Fail"}
+                        </code>
+                      ))}
                     </div>
                   ))}
-              </div>
-            </section>
-            {!!v.history.length && (
+                  {!s.released && (
+                    <>
+                      <p>
+                        Approval reruns the checks and activates this revision
+                        on the local service only.
+                      </p>
+                      <div className="ns-controls">
+                        {review.ready &&
+                          action("release", "Approve local release", {
+                            head: review.head,
+                            at: review.at,
+                          })}
+                        {action(
+                          "prepare",
+                          "Retest",
+                          { alternate: review.fixture.alternate },
+                          false,
+                        )}
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
               <section className="rl-card">
-                <h2>Past rehearsals</h2>
-                {v.history.map((h) => (
-                  <div className="ns-row" key={h.run}>
-                    <code>{h.incident || h.run}</code>
-                    <span>
-                      {h.released
-                        ? "Released"
-                        : h.verified
-                          ? "Restored"
-                          : "Archived"}
-                    </span>
-                  </div>
-                ))}
+                <div className="rl-row">
+                  <h2>Customer recovery</h2>
+                  <span className="ns-sub">
+                    {v.outcomes.filter((o) => o.ticket).length} /{" "}
+                    {v.outcomes.length} complete
+                  </span>
+                </div>
+                {!v.outcomes.length ? (
+                  <p>No failed bookings in this session.</p>
+                ) : (
+                  v.outcomes.map((o) => (
+                    <div className="ns-row" key={o.booking}>
+                      <div>
+                        <b>
+                          {o.seat}
+                          {o.finalSeat && o.seat !== o.finalSeat
+                            ? " → " + o.finalSeat
+                            : ""}
+                        </b>{" "}
+                        <code>{o.booking}</code>
+                      </div>
+                      <span className={o.ticket ? "ns-live" : ""}>
+                        {o.status} {o.ticket}
+                      </span>
+                    </div>
+                  ))
+                )}
               </section>
-            )}
-          </aside>
+            </div>
+            <aside className="ns-col">
+              <section className="rl-card">
+                <div className="rl-row">
+                  <h2>Repair access</h2>
+                  <LockKeyhole size={16} />
+                </div>
+                <p>
+                  {s.grant
+                    ? "One restore granted"
+                    : s.restored
+                      ? "Grant consumed · read only"
+                      : s.paired
+                        ? "Monitoring only"
+                        : "Disconnected"}
+                </p>
+                <div className="ns-row">
+                  Duration <code>{s.active.seconds}s</code>
+                </div>
+                <div className="ns-row">
+                  Seat ownership <code>Protected</code>
+                </div>
+                <div className="ns-row">
+                  Source release{" "}
+                  <code>{s.released ? "Approved" : "Manual review"}</code>
+                </div>
+              </section>
+              <section className="rl-card">
+                <div className="rl-row">
+                  <h2>Activity</h2>
+                  <Clock3 size={17} />
+                </div>
+                {!s.audit.length && (
+                  <p>Decisions and checkout events appear here.</p>
+                )}
+                <div className="ns-log">
+                  {s.audit
+                    .slice()
+                    .reverse()
+                    .map((a, i) => (
+                      <div key={s.audit.length - i}>
+                        <small>
+                          {clock(a.at)} UTC · {a.actor}
+                        </small>
+                        <div>{a.action}</div>
+                      </div>
+                    ))}
+                </div>
+              </section>
+              {!!v.history.length && (
+                <section className="rl-card">
+                  <h2>Past rehearsals</h2>
+                  {v.history.map((h) => (
+                    <div className="ns-row" key={h.run}>
+                      <code>{h.incident || h.run}</code>
+                      <span>
+                        {h.released
+                          ? "Released"
+                          : h.verified
+                            ? "Restored"
+                            : "Archived"}
+                      </span>
+                    </div>
+                  ))}
+                </section>
+              )}
+            </aside>
+          </div>
+          <section className="ns-window" aria-label="Customer checkout">
+            <div className="ns-window-bar">
+              <span>
+                <Ticket size={15} /> Customer checkout
+              </span>
+              <span className={offline ? "ns-red" : "ns-live"}>
+                {offline ? "Monitor offline" : "Night Shift"}
+              </span>
+            </div>
+            <iframe
+              title="Night Shift box office"
+              src={v.shop + "/embed"}
+              referrerPolicy="no-referrer"
+            />
+            <button className="ns-back rl-btn" onClick={() => showShop(false)}>
+              {incident && !s.restored
+                ? "Review incident in Kaval"
+                : verified && open === 0
+                  ? "See recovery in Kaval"
+                  : "Return to Kaval"}{" "}
+              <ChevronRight size={16} />
+            </button>
+          </section>
         </div>
       </div>
     </main>

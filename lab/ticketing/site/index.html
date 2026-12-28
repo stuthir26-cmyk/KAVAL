@@ -10,7 +10,7 @@
   <body>
     <header>
       <div class="wrap bar">
-        <a class="brand" href="/" aria-label="Night Shift tickets"
+        <a class="brand" href="" aria-label="Night Shift tickets"
           ><svg viewBox="0 0 40 36" width="37" height="32" aria-hidden="true">
             <path d="M0 33 10 3h8l4 14 5-14h12L29 33h-9l-4-14-5 14Z" /></svg
           >nightshift</a
@@ -60,9 +60,16 @@
           </div>
           <div class="line total"><b>Total</b><strong>₹1,250</strong></div>
           <div id="notice" role="status"></div>
-          <div id="timer" hidden></div>
+          <div id="timer" role="timer" hidden></div>
+          <progress
+            id="remaining"
+            aria-label="Time remaining on this hold"
+            hidden
+          ></progress>
           <div id="barcode" hidden></div>
           <button id="primary" disabled>Hold seat</button>
+          <button id="change" class="sub-action" hidden>Change seat</button>
+          <button id="save" class="sub-action" hidden>Save ticket</button>
           <p id="detail">Local checkout · No real payment</p>
           <small id="reference"></small>
         </section>

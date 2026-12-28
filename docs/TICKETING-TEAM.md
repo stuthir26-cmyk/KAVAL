@@ -1,25 +1,23 @@
 # Night Shift · team handoff
 
-Work in the existing KAVAL repository. Use Node 24 and Git. Start each work branch from the same integration commit. Pull integration updates before editing. Target every team change at `feature/phase-2-ticketing`. Keep both `main` and `feature/phase-2-checkout-recovery` untouched. Never include access codes or .kaval data in commits.
+The whole implementation and preventive fix are on **feature/phase-2-ticketing** in KAVAL. This is the single branch used by the three teammates. Leave `main` and the existing insurance branch alone. Use Node.js 24, npm and Git.
 
-| Who | Branch and ownership | First check |
-| --- | --- | --- |
-| Demo lead | `team/ticketing-eval` · eval/ticketing | Write the expected results for a healthy customer, a timed-out hold and two competing shoppers before looking at Kaval’s answer. |
-| Backend | `team/ticketing-service` · lab/ticketing/server and lab/ticketing/release | Hold B12 in one browser. Refuse a second hold. Let the first expire. Confirm that a late confirmation cannot take a seat away from its new owner. |
-| Frontend | `team/ticketing-ui` · lab/ticketing/site | Connect a keyboard-accessible seat map, countdown, failure message, retry and receipt. Preserve the same booking ID on retry. |
-| Integration | `feature/phase-2-ticketing` · shared types, Kaval, scripts and launcher | Connect a real failed confirmation to its release. Prove a narrow repair, show the customer’s retry, test the corrective change and release it locally after a second approval. |
-
-## Common starting point
-
-```sh
-git fetch origin
-git switch --track origin/team/ticketing-ui
-git merge --ff-only origin/feature/phase-2-ticketing
+~~~sh
+git clone --single-branch --branch feature/phase-2-ticketing https://github.com/stuthir26-cmyk/KAVAL.git KAVAL-ticketing
+cd KAVAL-ticketing
 npm ci
 npm run phase2
-```
+~~~
 
-Replace the branch on the second line with your own. For an existing local branch use `git switch <branch>`. Fast-forward before starting your own commits. Once work diverges, coordinate integration with the owner. The integration branch includes a working reference implementation. Keep changes small and use the paths above. The integration owner coordinates shared dependencies, contracts and launcher changes.
+For an existing checkout, preserve any local edits before switching. If you cloned a single team branch, fetch the consolidated branch explicitly with `git fetch origin refs/heads/feature/phase-2-ticketing:refs/remotes/origin/feature/phase-2-ticketing`. Switch to the local feature branch or track that remote ref. Pull with `--ff-only` before new work.
+
+| Owner | Area | Check |
+| --- | --- | --- |
+| Demo lead | eval/ticketing | Predict the healthy, delayed and competing checkout results. Compare them with the recorded evidence. |
+| Backend | lab/ticketing/server and lab/ticketing/release | Confirm the ordinary publisher rejects short holds and that a rehearsal cannot take a sold seat. |
+| Frontend | lab/ticketing/site | Exercise seat changes, expiry, retry and ticket download on desktop and mobile. |
+
+Use the integration tests and [demo guide](../demo.md) before a rehearsal. If a check fails, share the run, release and request IDs without access codes. Never commit the contents of .kaval.
 
 ## Customer service contract
 
@@ -27,6 +25,7 @@ The service runs separately on loopback, by default port 4283. It serves its own
 
 - GET /api/seats returns the rehearsal ID, server time, event, active release, held seats and sold seats. Poll for changes. Reset local selection when the run changes.
 - POST /api/hold accepts JSON with run, seat and a private, per-tab shopper UUID called key. Use the same key for a retry. Return hold, booking, created, expires, seat, seconds and version. A seat already held or sold gives HTTP 409.
+- POST /api/relinquish releases only the requesting shopper’s own unconfirmed hold. Supply run, key and hold. A completed ticket cannot be cancelled this way.
 - POST /api/confirm accepts run, key and hold. Return a confirmed or expired attempt including ref and booking. A confirmed attempt also has a ticket. Sending the same confirmation twice gives the same result. Expired attempts are recorded by the server. The browser never decides whether to sell a seat.
 - A key identifies a single booking. Start another purchase with a fresh key. Never send keys to the monitor or log them. No real money or personal data is involved.
 

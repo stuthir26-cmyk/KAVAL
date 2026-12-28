@@ -13,14 +13,16 @@ import {
   type Edit,
   type Fixture,
 } from "./validation";
-import { accepts } from "./release/guard.mjs";
+import { accepts } from "./rehearsal/guard.mjs";
 const root = join(process.cwd(), "lab", "ticketing", "release");
 export const sample = JSON.parse(
   readFileSync(join(root, "hold.json"), "utf8"),
 ) as { seconds: number; label: string };
 const read = (name: string) =>
   readFileSync(name, "utf8").replaceAll("\r\n", "\n");
-const original = () => read(join(root, "guard.mjs"));
+// The integration branch contains the real correction. Only a locally injected
+// fault uses the historical validator as the before side of the diff.
+const original = () => read(join(root, "..", "rehearsal", "guard.mjs"));
 const config = (seconds: number, label: string) =>
   JSON.stringify({ seconds, label }, null, 2) + "\n";
 const revision = (cfg: string, code: string) =>

@@ -87,6 +87,7 @@ const ticketEnv: NodeJS.ProcessEnv = {
   TEMP: process.env.TEMP,
   TMP: process.env.TMP,
   HOME: process.env.HOME,
+  KAVAL_APP_PORT: String(appPort),
   KAVAL_LAB_PORT: process.env.KAVAL_LAB_PORT,
   KAVAL_LAB_DIR: home,
   KAVAL_LAB_TOKEN: ticketToken,

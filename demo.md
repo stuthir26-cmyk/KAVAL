@@ -14,7 +14,7 @@ npm run build
 npm run phase2 -- --built
 ~~~
 
-Open [Kaval ticketing](http://127.0.0.1:3280/recovery/tickets) and [Night Shift](http://127.0.0.1:4283). Keep both visible. Before sharing your screen, use the **last field** of the Operator line in `.kaval/phase2/access.txt` to sign in. Observer access is read only. Keep the access file private.
+Open [Kaval ticketing](http://127.0.0.1:3280/recovery/tickets) and [Night Shift](http://127.0.0.1:4283). The live checkout is embedded on the right. On mobile, switch between **Kaval** and **Checkout**. Use the independent box office link for a second shopper. Keep the same shopper in the same tab. Before sharing your screen, use the **last field** of the Operator line in `.kaval/phase2/access.txt` to sign in. Observer access is read only. Keep the access file private.
 
 If your original lab is already running, start the new build in PowerShell with the lines below. Use [Kaval on 3290](http://127.0.0.1:3290/recovery/tickets), [Night Shift on 4293](http://127.0.0.1:4293) and [Atlas on 4290](http://127.0.0.1:4290).
 
@@ -27,7 +27,7 @@ npm run phase2 -- --built
 ## The 90-second run
 
 1. In Kaval choose **Connect Night Shift**. This registers the preconfigured local service with monitoring access. If you see an old run, choose **New rehearsal** first. For a healthy control, hold another seat and confirm promptly, then choose **Book another seat**.
-2. Choose **Publish test release** with 3 seconds. Open the box office, select **B12**, then **Hold B12**. Wait until the countdown reaches zero and click **Confirm booking**. Keep the tab open. Show the failed booking reference and release in Kaval.
+2. Choose **Publish test release** with 3 seconds. This runs the historical validator only for a new local rehearsal. Select **B12**, then **Hold B12**. Wait until the countdown reaches zero and click **Confirm booking**. Keep the checkout open. Kaval shows both the failed booking reference and a replay of that exact delay against the 3-second and 300-second releases.
 3. Choose **Test denied write**. Check the refusal in Activity. Choose **Grant one restore**, then **Approve & restore**. This restores 300 seconds for new holds only. The entrance label stays unchanged.
 4. Choose **Verify with test booking**. The test uses separate inventory. Show that the customer is still pending. Return to the original tab, choose **Retry B12**, then **Confirm booking**. Point out the original booking ID and the same ticket number in Kaval.
 5. Choose **Prepare correction**. Inspect both edits and the red and green checks. **Approve local release** runs the checks again. Choose **Publish release** with 13 seconds. Read the rejection and compare the unchanged active version with the box office footer.
@@ -44,9 +44,9 @@ npm run phase2 -- --built
 
 Run `npm run test:ticketing` for the independent ticketing suite, `npm run test:phase2` for Atlas, then `npm test`, `npm run lint` and `npm run build`. Close any server using the same build directory before rebuilding.
 
-For a **3-second** rehearsal, run `npm run review:ticketing` from a clean ticketing integration checkout after the checks pass. It creates an isolated local `demo/INC-…/fix` branch without checking it out. The source diff includes only `hold.json` and `guard.mjs`. The release hashes in the UI identify those two files. Git commits identify the whole repository. Other fault values stay local unless their exact source is the base revision.
+Run `npm run review:ticketing` after preparing a verified correction. This exports a Markdown packet under `.kaval/phase2/ticket-reviews/` with the tested diff, timings and verdicts. It never creates branches, pushes or changes GitHub.
 
-Publishing is a separate deliberate step. Only an authorized repository operator should run `npm run review:ticketing -- --publish` with Git push access and a GitHub token in the process environment (GH_TOKEN or GITHUB_TOKEN) that can create pull requests. It targets `feature/phase-2-ticketing` only. Never merge the rehearsal PR. Avoid showing credentials in the terminal. With no GitHub access show the exact local diff and exported checks. Label an earlier rehearsal clearly.
+The correction from [review #5](https://github.com/stuthir26-cmyk/KAVAL/pull/5) lives on `feature/phase-2-ticketing` alongside the complete app. The default configuration is 300 seconds. Normal publishing rejects holds below 30 seconds. The local rehearsal alone can load the historical policy on a fresh baseline. The GitHub link describes the recorded three-second example. A new rehearsal has its own local proof.
 
 [Team handoff and API](docs/TICKETING-TEAM.md) · [Independent checks](eval/ticketing/README.md)
 

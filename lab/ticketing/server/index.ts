@@ -14,6 +14,7 @@ import {
 import {
   diagnosed,
   eventId,
+  minimum,
   normal,
   proposed,
   verified,
@@ -23,6 +24,8 @@ import {
 } from "../contract";
 import {
   confirm,
+  compareDelay,
+  relinquish,
   empty,
   hold,
   inventory,
@@ -30,6 +33,7 @@ import {
   type Ledger,
 } from "./booking";
 import { accepts } from "../release/guard.mjs";
+import { accepts as acceptsRehearsal } from "../rehearsal/guard.mjs";
 import {
   fixtureFor,
   prepare,
@@ -42,10 +46,10 @@ const file = join(home, "ticketing.json");
 function fresh(): Store {
   const baseline = {
     version: id("REL"),
-    seconds: normal,
+    seconds: sample.seconds,
     label: "Main entrance",
     at: Date.now(),
-    guarded: false,
+    guarded: true,
   };
   check(simulate(baseline).ticket, "Invalid baseline");
   return {
@@ -112,7 +116,13 @@ async function change(body: Awaited<ReturnType<typeof read>>) {
   }
   check(s.paired, "Connect the application first.");
   const proposal = proposed(s);
-  if (op === "publish") {
+  if (op === "publish" || op === "rehearse") {
+    const injecting = op === "rehearse";
+    if (injecting)
+      check(
+        !s.failed && !s.released && s.active.version === s.baseline.version,
+        "A rehearsal fault requires a fresh baseline.",
+      );
     check(
       !s.failed || s.released,
       "Finish this incident or reset the rehearsal.",
@@ -123,9 +133,17 @@ async function change(body: Awaited<ReturnType<typeof read>>) {
       "Use 1 to 900 whole seconds.",
       400,
     );
-    const validate = s.released
-      ? (await validated(s.run, store.review!, s.failed!)).validate
-      : accepts;
+    if (injecting)
+      check(
+        seconds < minimum,
+        "Choose 1–29 seconds for the rehearsal fault.",
+        400,
+      );
+    const validate = injecting
+      ? acceptsRehearsal
+      : s.released
+        ? (await validated(s.run, store.review!, s.failed!)).validate
+        : accepts;
     if (!validate(seconds)) {
       s.blocked = "Rejected " + seconds + "s · running version unchanged";
       note(actor, s.blocked);
@@ -136,14 +154,19 @@ async function change(body: Awaited<ReturnType<typeof read>>) {
       seconds,
       label: sample.label,
       at: Date.now(),
-      guarded: !!s.released,
+      guarded: !injecting,
     };
-    if (!s.released) s.failed = next;
+    if (injecting) s.failed = next;
     s.active = next;
     delete s.blocked;
     note(
       actor,
-      "Published " + next.version + " · " + seconds + "s · " + next.label,
+      (injecting ? "Rehearsal fault · " : "Published ") +
+        next.version +
+        " · " +
+        seconds +
+        "s · " +
+        next.label,
     );
     return;
   }
@@ -177,8 +200,8 @@ async function change(body: Awaited<ReturnType<typeof read>>) {
       403,
     );
     check(
-      simulate(s.baseline, diagnosed(s)!.at - diagnosed(s)!.created).ticket,
-      "Previous release cannot reproduce a successful checkout.",
+      s.failed && compareDelay(s.failed, s.baseline, diagnosed(s)!).verified,
+      "Replaying this checkout did not isolate the duration change.",
     );
     delete s.grant;
     s.active = s.restored = {
@@ -271,6 +294,7 @@ async function change(body: Awaited<ReturnType<typeof read>>) {
 }
 const files: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
+  "/embed": ["index.html", "text/html; charset=utf-8"],
   "/style.css": ["style.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
 };
@@ -297,7 +321,10 @@ listen(base + (port + 3), async (req, res, path) => {
     res.setHeader("Content-Type", mime);
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'self'; base-uri 'none'; frame-ancestors " +
+        (path === "/embed" && process.env.KAVAL_APP_PORT
+          ? base + Number(process.env.KAVAL_APP_PORT)
+          : "'none'"),
     );
     res.end(
       readFileSync(join(process.cwd(), "lab", "ticketing", "site", name)),
@@ -339,7 +366,8 @@ listen(base + (port + 3), async (req, res, path) => {
     }
   }
   check(
-    req.method === "POST" && ["/api/hold", "/api/confirm"].includes(path),
+    req.method === "POST" &&
+      ["/api/hold", "/api/confirm", "/api/relinquish"].includes(path),
     "Unknown request",
     404,
   );
@@ -362,6 +390,11 @@ listen(base + (port + 3), async (req, res, path) => {
     const h = hold(store.ledger, s.active, body.key, body.seat, Date.now());
     save();
     return { ...h, now: Date.now() };
+  }
+  if (path === "/api/relinquish") {
+    relinquish(store.ledger, body.key, body.hold);
+    save();
+    return { released: true };
   }
   const a = confirm(store.ledger, body.key, body.hold, Date.now());
   if (!s.attempts.some((x) => x.ref === a.ref)) {

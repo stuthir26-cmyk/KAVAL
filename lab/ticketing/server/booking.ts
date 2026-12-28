@@ -53,6 +53,19 @@ export function hold(
   db.holds.push(h);
   return h;
 }
+// A shopper may relinquish their own unconfirmed hold, never a ticket.
+export function relinquish(db: Ledger, key: string, ref: string) {
+  const index = db.holds.findIndex(
+    (h) => h.hold === ref && h.booking === db.customers[key],
+  );
+  check(index >= 0, "This hold does not belong to this session.", 403);
+  check(
+    !db.attempts.some((a) => a.hold === ref),
+    "This hold has already been checked out.",
+  );
+  db.holds.splice(index, 1);
+}
+
 export function confirm(
   db: Ledger,
   key: string,
@@ -82,6 +95,30 @@ export function confirm(
   };
   db.attempts.push(result);
   return result;
+}
+// Use the observed delay against both release versions, never the live inventory.
+export function compareDelay(failed: Release, baseline: Release, a: Attempt) {
+  const delay = a.at - a.created;
+  const run = (release: Release) => {
+    const attempt = simulate(release, delay);
+    return {
+      version: release.version,
+      seconds: release.seconds,
+      outcome: attempt.outcome,
+    };
+  };
+  const before = run(failed),
+    restored = run(baseline);
+  return {
+    delay,
+    before,
+    restored,
+    verified:
+      before.outcome === "expired" &&
+      restored.outcome === "confirmed" &&
+      a.version === failed.version &&
+      a.outcome === "expired",
+  };
 }
 // Isolated inventory, identical sales code. Tests can replay recorded elapsed times.
 export function simulate(release: Release, elapsed?: number) {

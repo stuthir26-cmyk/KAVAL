@@ -19,6 +19,7 @@ import {
 } from "./contract";
 import { fixtureFor } from "./correction";
 import { suggest } from "./proposal";
+import { compareDelay } from "./server/booking";
 import type { Snapshot } from "./server";
 const shop = base + (port + 3);
 const endpoint = shop + "/internal";
@@ -83,7 +84,12 @@ function view({ state, review }: Snapshot) {
   const prFile = join(home, "ticket-review-link.json");
   const pr = existsSync(prFile)
     ? JSON.parse(readFileSync(prFile, "utf8"))
-    : null;
+    : {
+        number: 5,
+        base: "3ef99ff228c33b48",
+        head: "50b4775975508c44",
+        run: "NIGHT-2826C0B3",
+      };
   const draft =
     pr &&
     review &&
@@ -99,6 +105,10 @@ function view({ state, review }: Snapshot) {
       : undefined;
   return {
     shop,
+    replay:
+      first && state.failed
+        ? compareDelay(state.failed, state.baseline, first)
+        : undefined,
     draft,
     state,
     review,
