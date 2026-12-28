@@ -100,7 +100,13 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
   }, [alarm.ring]);
   const first = useRef(true);
 
+  // Every database read counts against the free plan, so check every 3 s when all is
+  // quiet, every second otherwise.
+  const lastPoll = useRef(0);
+  const active = useRef(false);
   const poll = useCallback(async () => {
+    if (!active.current && Date.now() - lastPoll.current < 2900) return;
+    lastPoll.current = Date.now();
     try {
       const r = await fetch("/api/oncall/tick", { cache: "no-store" });
       if (r.status === 401) {
@@ -108,6 +114,8 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
         return;
       }
       const t = (await r.json()) as Tick;
+      // Fast while learning normal (30 checks) and while an incident is open.
+      active.current = Boolean(t.incident && t.incident.status !== "resolved") || t.healthy_run < 30;
       setTick(t);
       setOffline(false);
       const id = t.incident && t.incident.status !== "resolved" ? t.incident.id : null;
@@ -146,6 +154,13 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
     };
   }, [poll]);
 
+  const startOver = async () => {
+    await run("reset", { action: "reset" });
+    seen.current = null;
+    setShowCase(false);
+    setToast(null);
+    setAtlasKey((k) => k + 1);
+  };
   const run = async (name: string, body: Record<string, string>) => {
     if (busy) return;
     setBusy(name);
@@ -187,6 +202,11 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
           {alarm.on && (
             <button className="btn btn-quiet" onClick={alarm.ring}>
               Test
+            </button>
+          )}
+          {approver && inc && inc.status !== "resolved" && (
+            <button className="btn btn-quiet" onClick={() => void startOver()} disabled={busy !== null}>
+              <RotateCcw size={16} /> Start over
             </button>
           )}
           <span className="oc-me">
@@ -258,13 +278,7 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
               onCase={() => setShowCase(true)}
               onPrevent={() => run("prevent", { action: "prevent", incident_id: inc.id })}
               onRetryBad={() => run("retry", { action: "retry_bad", incident_id: inc.id })}
-              onReset={async () => {
-                await run("reset", { action: "reset" });
-                seen.current = null;
-                setShowCase(false);
-                setToast(null);
-                setAtlasKey((k) => k + 1);
-              }}
+              onReset={startOver}
             />
           ) : (
             <>

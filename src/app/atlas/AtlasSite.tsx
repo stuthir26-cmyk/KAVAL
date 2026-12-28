@@ -81,7 +81,7 @@ export default function AtlasSite() {
       }
       refresh();
     }, 0);
-    const t = setInterval(refresh, 1500);
+    const t = setInterval(refresh, 3000);
     return () => {
       clearTimeout(first);
       clearInterval(t);
