@@ -14,7 +14,9 @@ npm run build
 npm run phase2 -- --built
 ~~~
 
-Open [Kaval ticketing](http://127.0.0.1:3280/recovery/tickets) and [Night Shift](http://127.0.0.1:4283). The live checkout is embedded on the right. On mobile, switch between **Kaval** and **Checkout**. Use the independent box office link for a second shopper. Keep the same shopper in the same tab. Before sharing your screen, use the **last field** of the Operator line in `.kaval/phase2/access.txt` to sign in. Observer access is read only. Keep the access file private.
+Open [Kaval ticketing](http://127.0.0.1:3280/recovery/tickets). Before sharing your screen, sign in with the **last field** of the Operator line in `.kaval/phase2/access.txt`. Observer access is read only. Keep the access file private.
+
+Choose **Open box office** once to launch [Night Shift](http://127.0.0.1:4283) in a separate tab. Use Kaval for monitoring and repairs, and Night Shift for all customer actions. **Keep the original Night Shift tab open through the retry.** Opening another tab starts a different shopper session.
 
 If your original lab is already running, start the new build in PowerShell with the lines below. Use [Kaval on 3290](http://127.0.0.1:3290/recovery/tickets), [Night Shift on 4293](http://127.0.0.1:4293) and [Atlas on 4290](http://127.0.0.1:4290).
 
@@ -26,11 +28,13 @@ npm run phase2 -- --built
 
 ## The 90-second run
 
-1. In Kaval choose **Connect Night Shift**. This registers the preconfigured local service with monitoring access. If you see an old run, choose **New rehearsal** first. For a healthy control, hold another seat and confirm promptly, then choose **Book another seat**.
-2. Choose **Publish test release** with 3 seconds. This runs the historical validator only for a new local rehearsal. Select **B12**, then **Hold B12**. Wait until the countdown reaches zero and click **Confirm booking**. Keep the checkout open. Kaval shows both the failed booking reference and a replay of that exact delay against the 3-second and 300-second releases.
-3. Choose **Test denied write**. Check the refusal in Activity. Choose **Grant one restore**, then **Approve & restore**. This restores 300 seconds for new holds only. The entrance label stays unchanged.
-4. Choose **Verify with test booking**. The test uses separate inventory. Show that the customer is still pending. Return to the original tab, choose **Retry B12**, then **Confirm booking**. Point out the original booking ID and the same ticket number in Kaval.
-5. Choose **Prepare correction**. Inspect both edits and the red and green checks. **Approve local release** runs the checks again. Choose **Publish release** with 13 seconds. Read the rejection and compare the unchanged active version with the box office footer.
+1. **Kaval** — Choose **Connect Night Shift** to monitor the preconfigured service. For a fresh run, archive any completed rehearsal with **New rehearsal** first. Optionally confirm a different seat in Night Shift and choose **Book another seat** to show a healthy checkout.
+2. **Kaval** — Choose **Publish test release** with 3 seconds. This runs the historical validator only for a new local rehearsal.
+3. **Night Shift** — Select **B12**, then **Hold B12**. Wait until the countdown reaches zero and click **Confirm booking**. Note the booking reference on the expired hold.
+4. **Kaval** — Match the failed booking reference and compare the replay of the same delay against the 3-second and 300-second releases. Choose **Test denied write** and check Activity. Choose **Grant one restore**, then **Approve & restore**. Only new holds change to 300 seconds. The entrance label stays unchanged.
+5. **Kaval** — Choose **Verify with test booking**. The test uses separate inventory. Show that the service is verified while the customer is still pending.
+6. **Original Night Shift tab** — Choose **Retry B12**, then **Confirm booking**. Match the original booking ID and the new ticket number with **Customer recovery** in Kaval.
+7. **Kaval** — Choose **Prepare correction**. Inspect both edits and the red and green checks. **Approve local release** runs the checks again. Choose **Publish release** with 13 seconds. Read the rejection and compare the unchanged active version with the Night Shift footer.
 
 ## The longer run
 

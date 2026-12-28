@@ -17,7 +17,7 @@
   justify-content: space-between;
 }
 .ns .rl-body {
-  padding-top: 30px;
+  padding-top: 21px;
 }
 .ns-sub,
 .ns-row,
@@ -44,7 +44,7 @@
 .ns-steps {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  margin: 25px 0 20px;
+  margin: 18px 0 19px;
   padding: 0;
   list-style: none;
 }
@@ -78,8 +78,8 @@
 }
 .ns-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
+  gap: 16px;
   align-items: start;
 }
 .ns-col {
@@ -244,9 +244,6 @@
   touch-action: manipulation;
 }
 @media (max-width: 800px) {
-  .ns-grid {
-    grid-template-columns: 100%;
-  }
   .ns .rl-card {
     padding: 17px;
   }
@@ -298,12 +295,6 @@
   gap: 18px;
   text-align: center;
 }
-.ns .rl-wrap {
-  width: min(1450px, 94%);
-}
-.ns .rl-body {
-  padding-top: 21px;
-}
 .ns .ns-intro {
   margin-bottom: 16px;
 }
@@ -319,87 +310,6 @@
 .ns h1 {
   font-size: 32px;
   margin: 0;
-}
-.ns-tools {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-.ns-tools .ns-switch[aria-pressed="true"] {
-  color: #ffc17f;
-  background: #2b221b;
-  border-color: #59402a;
-}
-.ns-steps {
-  margin: 18px 0 19px;
-}
-.ns-grid {
-  display: block;
-}
-.ns-operator {
-  display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
-  align-items: start;
-  gap: 16px;
-}
-.ns-window,
-.ns-mobile-tabs,
-.ns .ns-mobile-go,
-.ns .ns-back {
-  display: none;
-}
-.ns-split .ns-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(430px, 1fr);
-  align-items: start;
-  gap: 22px;
-}
-.ns-split .ns-operator {
-  grid-template-columns: minmax(0, 1fr);
-}
-.ns-split aside {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  align-items: start;
-}
-.ns-split aside .rl-card:last-child:nth-child(3) {
-  grid-column: 1/-1;
-}
-.ns-split .ns-window {
-  display: flex;
-  flex-direction: column;
-  position: sticky;
-  top: 16px;
-  height: clamp(550px, calc(100dvh - 225px), 780px);
-  border: 1px solid #363940;
-  border-radius: 15px;
-  background: #16181c;
-  overflow: hidden;
-}
-.ns-window-bar,
-.ns-window-bar > span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ns-window-bar {
-  justify-content: space-between;
-  padding: 12px 17px;
-  font-size: 13px;
-  font-weight: 550;
-}
-.ns-window-bar .ns-live:before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-  border-radius: 50%;
-}
-.ns-window iframe {
-  border: 0;
-  display: block;
-  flex: 1;
-  width: 100%;
-  background: #f7f6f1;
 }
 .ns-readings {
   display: grid;
@@ -553,13 +463,6 @@
   transform: translateY(1px);
 }
 @media (min-width: 951px) and (max-width: 1200px) {
-  .ns-split .ns-grid {
-    grid-template-columns: minmax(0, 1.17fr) minmax(385px, 1fr);
-    gap: 15px;
-  }
-  .ns-split aside {
-    grid-template-columns: 1fr;
-  }
   .ns .rl-card {
     padding: 17px;
   }
@@ -571,77 +474,8 @@
   }
 }
 @media (max-width: 950px) {
-  .ns .ns-switch {
-    display: none;
-  }
-  .ns .ns-grid,
-  .ns .ns-operator {
-    display: grid;
+  .ns-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .ns .ns-window {
-    display: none;
-  }
-  .ns .ns-mobile-tabs {
-    display: flex;
-    gap: 4px;
-    padding: 4px;
-    border: 1px solid #2c3038;
-    border-radius: 12px;
-    background: #111317;
-    position: sticky;
-    top: 5px;
-    z-index: 3;
-  }
-  .ns-mobile-tabs button {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    min-height: 38px;
-    border-radius: 8px;
-    flex: 1;
-    background: transparent;
-    color: #bdbfc9;
-    font: 550 14px var(--font-sans);
-    cursor: pointer;
-  }
-  .ns-mobile-tabs button[aria-pressed="true"] {
-    background: #30323a;
-    color: white;
-  }
-  .ns-mobile-tabs i {
-    height: 7px;
-    width: 7px;
-    border-radius: 50%;
-    background: #ff895d;
-  }
-  .ns .ns-mobile-go {
-    display: flex;
-  }
-  .ns-shop-active .ns-operator,
-  .ns-shop-active .ns-steps {
-    display: none;
-  }
-  .ns-shop-active .ns-window {
-    margin-top: 14px;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    border: 1px solid #3a3c45;
-    border-radius: 14px;
-    height: clamp(570px, calc(100dvh - 80px), 810px);
-    position: static;
-  }
-  .ns-shop-active .ns-back {
-    display: flex;
-    border-radius: 0;
-    min-height: 45px;
-    color: #ffbd77;
-  }
-  .ns-split aside {
-    grid-template-columns: 1fr;
   }
   .ns .ns-intro > div:first-child {
     gap: 10px;
@@ -651,9 +485,6 @@
   }
   .ns .rl-wrap {
     width: min(94%, 740px);
-  }
-  .ns-dashboard .ns-window-bar {
-    font-size: 12px;
   }
 }
 @media (max-width: 600px) {
@@ -675,10 +506,7 @@
     font-size: 12px;
     gap: 8px;
   }
-  .ns .ns-tools {
-    width: 100%;
-  }
-  .ns .ns-tools .rl-btn {
+  .ns .ns-intro > .rl-btn {
     width: 100%;
   }
   .ns .ns-controls {

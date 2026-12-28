@@ -86,12 +86,13 @@ async function test() {
       other = randomUUID();
     const healthy = await hold(buyer, "C3");
     assert.ok((await confirm(buyer, healthy.hold)).ticket);
-    assert.equal(
-      (await fetch(url + "/")).headers
-        .get("content-security-policy")
-        ?.includes("frame-ancestors 'none'"),
-      true,
+    const boxOffice = await fetch(url + "/");
+    assert.equal(boxOffice.status, 200);
+    assert.match(
+      boxOffice.headers.get("content-security-policy") ?? "",
+      /frame-ancestors 'none'/,
     );
+    assert.equal((await fetch(url + "/embed")).status, 404);
     const blockedBefore = await cmd("publish", ready, { seconds: 1 });
     assert.ok(blockedBefore.state.blocked);
     assert.equal(

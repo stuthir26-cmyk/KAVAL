@@ -294,7 +294,6 @@ async function change(body: Awaited<ReturnType<typeof read>>) {
 }
 const files: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
-  "/embed": ["index.html", "text/html; charset=utf-8"],
   "/style.css": ["style.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
 };
@@ -321,10 +320,7 @@ listen(base + (port + 3), async (req, res, path) => {
     res.setHeader("Content-Type", mime);
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; base-uri 'none'; frame-ancestors " +
-        (path === "/embed" && process.env.KAVAL_APP_PORT
-          ? base + Number(process.env.KAVAL_APP_PORT)
-          : "'none'"),
+      "default-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     );
     res.end(
       readFileSync(join(process.cwd(), "lab", "ticketing", "site", name)),

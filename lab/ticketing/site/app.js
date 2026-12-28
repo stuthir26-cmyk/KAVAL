@@ -1,5 +1,3 @@
-const embedded = location.pathname === "/embed";
-document.documentElement.classList.toggle("embedded", embedded);
 const el = (id) => document.getElementById(id);
 const art = el("waves");
 for (let i = 0; i < 46; i++) {
@@ -101,13 +99,6 @@ function render() {
   const done = !!result?.ticket,
     failed = result?.outcome === "expired",
     live = !!reservation && !result;
-  document.body.dataset.step = done
-    ? "receipt"
-    : live
-      ? "checkout"
-      : failed
-        ? "retry"
-        : "select";
   el("change").hidden = !live;
   el("change").disabled = busy;
   el("save").hidden = !done;
