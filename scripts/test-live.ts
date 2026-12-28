@@ -13,7 +13,7 @@ import { diffSnaps, podEvents, snapOf, type DeploySnap } from "../src/lib/live/w
 import { investigate } from "../src/lib/investigate";
 import { checkPolicy, proposeAction } from "../src/lib/actions";
 import { analyse } from "../src/lib/analysis";
-import type { Telemetry } from "../src/lib/types";
+import type { ProposedAction, Telemetry } from "../src/lib/types";
 
 const SERVICES = [...OTEL_SERVICES];
 const STEP = 15;
@@ -353,6 +353,54 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     } finally {
       server.close();
       for (const [k, v] of [["PROM_URL", saved.prom], ["KAVAL_RECOVER_S", saved.rec], ["KAVAL_GIVE_UP_S", saved.up]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  await run("Approvals: two at once, one goes through and the fix runs once; a refused fix releases the lock", async () => {
+    const { mkdtempSync, writeFileSync, chmodSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { loadIncidents, approveIncident } = await import("../src/lib/live/incidents");
+    const { proposalSig } = await import("../src/lib/actions");
+    // A fake kubectl: reads answer with a deployment at 0 copies; the real change waits 0.3 s so two approvals can overlap.
+    const dir = mkdtempSync(`${tmpdir()}/kaval-kubectl-`);
+    const log = `${dir}/calls.log`;
+    writeFileSync(
+      `${dir}/kubectl`,
+      `#!/bin/sh\necho "$@" >> "${log}"\ncase "$*" in\n*get*) echo '{"metadata":{"name":"payment","namespace":"otel-demo","annotations":{"deployment.kubernetes.io/revision":"4"}},"spec":{"replicas":0,"template":{"spec":{"containers":[]}}}}';;\n*dry-run*) echo "dry ok";;\n*) sleep 0.3; echo "scaled";;\nesac\n`,
+    );
+    chmodSync(`${dir}/kubectl`, 0o755);
+    const saved = { path: process.env.PATH, secret: process.env.KAVAL_SECRET };
+    process.env.PATH = `${dir}:${saved.path}`;
+    process.env.KAVAL_SECRET = "x".repeat(40);
+    const make = (id: string, replicas: number): { id: string; action: ProposedAction } => {
+      const action: ProposedAction = { id: "A-payment", title: "Scale payment back to 1", command: "", apply_command: "kubectl scale deployment/payment --replicas=1 -n otel-demo", diff: "", risk: "low", reversible: true, target: { namespace: "otel-demo", deployment: "payment", replicas } };
+      action.sig = proposalSig(`inv-${id}`, action);
+      return { id, action };
+    };
+    try {
+      const list = await loadIncidents();
+      const race = make("INC-race", 0);
+      list.push({ id: race.id, source: "live", state: "awaiting_approval", title: "t", alerts: [], times: { alert_at: new Date().toISOString() }, investigation_id: "inv-INC-race", action: race.action, log: [] });
+      const [x, y] = await Promise.all([approveIncident(race.id, "Pavan"), approveIncident(race.id, "Stuthi")]);
+      assert.equal([x.ok, y.ok].filter(Boolean).length, 1, "exactly one approval goes through");
+      const loser = x.ok ? y : x;
+      assert.equal(loser.ok, false);
+      assert.equal(loser.status, 409);
+      const realChanges = readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("scale") && !l.includes("dry-run"));
+      assert.equal(realChanges.length, 1, "the cluster is changed once");
+
+      const stale = make("INC-stale", 5); // the copies no longer match what Kaval saw
+      list.push({ id: stale.id, source: "live", state: "awaiting_approval", title: "t", alerts: [], times: { alert_at: new Date().toISOString() }, investigation_id: "inv-INC-stale", action: stale.action, log: [] });
+      const refused = await approveIncident(stale.id, "Pavan");
+      assert.equal(refused.ok, false);
+      assert.equal(refused.status, 409);
+      assert.equal(refused.incident!.state, "awaiting_approval", "the lock is released so an approver can try again");
+      assert.equal(refused.incident!.approval, undefined);
+    } finally {
+      for (const [k, v] of [["PATH", saved.path], ["KAVAL_SECRET", saved.secret]] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }

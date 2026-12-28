@@ -8,6 +8,7 @@ Owner: STUTHI. Last updated 28 Dec 2026.
 - New landing page, `/workspace`, `/login`, interactive service map and collapsible incident sidebar.
 - Checking live mode found issues that are not fixed yet: two simultaneous approvals both accepted, old or already-reverted changes offered as the fix, undo after scaling, and no sign-in on the investigate and audit routes. The list is in the README under "Limitations and known failures".
 
+- Fixed: two approvals at the same moment can no longer both go through. The first locks the incident; the second is refused, and a refused fix releases the lock (tested).
 - Fixed: Kaval no longer reports "Recovered" when Prometheus returns an error or no data. Only real readings count (tested in `npm run test:live`).
 
 ## Live prototype for the finale (26 Dec 2026, evening)

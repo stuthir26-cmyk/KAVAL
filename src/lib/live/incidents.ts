@@ -266,6 +266,7 @@ export async function approveIncident(id: string, by: string): Promise<ApproveRe
   await loadIncidents();
   const inc = getIncident(id);
   if (!inc) return { ok: false, status: 404, error: "No such incident." };
+  if (inc.state === "applying") return { ok: false, status: 409, error: `Already being approved by ${inc.approval?.by ?? "someone else"}. An approval works once.`, incident: inc };
   if (inc.state !== "awaiting_approval" || !inc.action) {
     return { ok: false, status: 409, error: inc.approval ? `Already approved by ${inc.approval.by}. An approval works once.` : `Nothing to approve: the incident is ${inc.state.replace("_", " ")}.`, incident: inc };
   }
@@ -274,24 +275,41 @@ export async function approveIncident(id: string, by: string): Promise<ApproveRe
   const policy = checkPolicy(action.apply_command);
   if (!policy.ok) return { ok: false, status: 403, error: policy.reason };
 
+  // Take the lock before any await. The check above and this step run in one go, so a second
+  // approval that arrives while we wait on kubectl finds "applying" and is refused.
+  inc.state = "applying";
+  inc.approval = { by, at: now() };
+  inc.times.approved_at = inc.approval.at;
+
+  // Give the lock back and say why, so an approver can see the reason and try again.
+  const release = async (status: number, error: string): Promise<ApproveResult> => {
+    inc.state = "awaiting_approval";
+    inc.approval = undefined;
+    inc.times.approved_at = undefined;
+    say(inc, `${by}'s approval did not go through: ${error}`);
+    await persist();
+    return { ok: false, status, error, incident: inc };
+  };
+
   // Refuse if someone changed the service after Kaval proposed the fix.
   const target = action.target;
   let before: K8sDeployment | undefined;
   if (target) {
-    before = await deployment(target.deployment);
+    try {
+      before = await deployment(target.deployment);
+    } catch (e) {
+      return release(502, `Could not read ${target.deployment} from the cluster: ${(e as Error).message.slice(0, 200)}`);
+    }
     const rev = revisionOf(before);
     if (target.revision !== undefined && rev !== target.revision) {
       await appendAudit({ investigation_id: inc.investigation_id ?? inc.id, actor: "policy", kind: "action", decision: "apply_refused", detail: `${target.deployment} changed since the proposal (revision ${target.revision} -> ${rev}). Investigate again.` });
-      return { ok: false, status: 409, error: `${target.deployment} changed after Kaval proposed this fix (revision ${target.revision} is now ${rev}). Kaval will not apply a stale fix.` };
+      return release(409, `${target.deployment} changed after Kaval proposed this fix (revision ${target.revision} is now ${rev}). Kaval will not apply a stale fix.`);
     }
     if (target.replicas !== undefined && (before.spec.replicas ?? 1) !== target.replicas) {
-      return { ok: false, status: 409, error: `${target.deployment} now has ${before.spec.replicas} copies, not ${target.replicas}. Kaval will not apply a stale fix.` };
+      return release(409, `${target.deployment} now has ${before.spec.replicas} copies, not ${target.replicas}. Kaval will not apply a stale fix.`);
     }
   }
 
-  inc.state = "applying";
-  inc.approval = { by, at: now() };
-  inc.times.approved_at = inc.approval.at;
   say(inc, `${by} approved: ${action.apply_command}`);
   await appendAudit({ investigation_id: inc.investigation_id ?? inc.id, actor: by, kind: "action", decision: "approve", detail: `Approved: ${action.apply_command}` });
   await persist();
