@@ -1,5 +1,5 @@
 # Kaval
-
+ 
 **Find the cause. Show the evidence.** Kaval is an incident investigator for on-call SREs. It works the way a careful senior engineer does: it lists the suspect services, tries to prove each one innocent, and shows only the cause that survives. Every claim links back to a raw log line, metric window, trace span, Kubernetes event or change record. Nothing changes in the system until an engineer approves it.
 
 Built for CodeRed '26, NTT DATA (Niveus) Track, PS 02: AI Incident Investigation for Cloud-Native Systems.
