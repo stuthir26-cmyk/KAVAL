@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: payment
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -29,6 +29,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---

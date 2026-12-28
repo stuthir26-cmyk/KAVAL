@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alerts
+  namespace: atlas
+data:
+  atlas.yml: |
+    groups:
+      - name: atlas
+        rules:
+          - alert: HighErrorRate
+            expr: |
+              sum by (service_name) (rate(traces_span_metrics_calls_total{status_code="STATUS_CODE_ERROR"}[1m]))
+                / sum by (service_name) (rate(traces_span_metrics_calls_total[1m])) > 0.2
+            for: 15s
+            labels:
+              severity: critical
+            annotations:
+              summary: "{{ $labels.service_name }} is failing more than 20% of requests"

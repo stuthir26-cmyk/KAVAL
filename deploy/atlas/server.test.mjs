@@ -95,6 +95,7 @@ test("payment, policy and checkout refuse callers without the token", async () =
 
 test("the storefront serves the page and rejects an unknown plan", async () => {
   assert.equal((await fetch(at(0) + "/")).status, 200);
+  assert.match((await fetch(at(0) + "/metrics")).headers.get("content-type"), /^text\/plain; version=0\.0\.4/);
   assert.equal((await post(at(0) + "/quotes", { plan: "toString" })).status, 400);
 });
 

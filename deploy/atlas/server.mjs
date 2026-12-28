@@ -313,7 +313,11 @@ const server = createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store");
   if (path === "/health") return res.end("ok");
-  if (path === "/metrics") return res.end(metrics());
+  if (path === "/metrics") {
+    // Prometheus 3 refuses a page that does not name its format.
+    res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+    return res.end(metrics());
+  }
   if (ROLE === "storefront" && req.method === "GET" && Object.hasOwn(files, path)) {
     const [file, mime] = files[path];
     res.setHeader("Content-Type", mime);

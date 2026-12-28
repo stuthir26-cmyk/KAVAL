@@ -42,6 +42,8 @@ spec:
             exec: { command: [pg_isready, -U, atlas, -h, 127.0.0.1] }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 96Mi
             limits:
               memory: 256Mi
           volumeMounts:

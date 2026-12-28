@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: storefront
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -33,6 +33,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -65,7 +67,7 @@ spec:
     spec:
       containers:
         - name: quote
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -82,6 +84,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -114,7 +118,7 @@ spec:
     spec:
       containers:
         - name: pricing
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -127,6 +131,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -159,7 +165,7 @@ spec:
     spec:
       containers:
         - name: risk
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -171,6 +177,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -203,7 +211,7 @@ spec:
     spec:
       containers:
         - name: checkout
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -220,6 +228,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -252,7 +262,7 @@ spec:
     spec:
       containers:
         - name: customer
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -264,6 +274,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -296,7 +308,7 @@ spec:
     spec:
       containers:
         - name: fraud
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -308,6 +320,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -340,7 +354,7 @@ spec:
     spec:
       containers:
         - name: policy
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -357,6 +371,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -389,7 +405,7 @@ spec:
     spec:
       containers:
         - name: documents
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -401,6 +417,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -433,7 +451,7 @@ spec:
     spec:
       containers:
         - name: claims
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -451,6 +469,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -483,7 +503,7 @@ spec:
     spec:
       containers:
         - name: notification
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -495,6 +515,8 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
 ---
@@ -527,7 +549,7 @@ spec:
     spec:
       containers:
         - name: traffic
-          image: atlas:v2
+          image: atlas:v3
           ports:
             - containerPort: 8080
           env:
@@ -540,5 +562,7 @@ spec:
             httpGet: { path: /health, port: 8080 }
             periodSeconds: 3
           resources:
+            requests:
+              memory: 64Mi
             limits:
               memory: 128Mi
