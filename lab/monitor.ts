@@ -16,6 +16,7 @@ import {
   type Snapshot,
   type Revision,
   type Step,
+  steps,
 } from "./shared";
 import type { Proof } from "./delivery";
 import type { Telemetry } from "../src/lib/types";
@@ -171,6 +172,7 @@ async function poll() {
         (a) =>
           a.policy &&
           a.at >= applied &&
+          a.quote === bad.quote &&
           s.attempts.some(
             (b) => !b.policy && b.quote === a.quote && b.at < applied,
           ),
@@ -391,7 +393,28 @@ const trials = new Map<
     wrong: string[];
   }
 >();
+function expireTrials() {
+  for (const [key, session] of trials) {
+    if (Date.now() - session.start < 1800000) continue;
+    const t = tickets().find((record) => record.run === session.run);
+    trials.delete(key);
+    if (t) {
+      book.trials.push({
+        incident: t.id,
+        assisted: session.assisted,
+        wrong: session.wrong,
+        guess: "Timeout",
+        correct: false,
+        at: now(),
+        ms: 1800000,
+      });
+      persist();
+    }
+  }
+}
+setInterval(expireTrials, 10000).unref();
 listen(control, async (req, res, path) => {
+  expireTrials();
   internal(req);
   check(path === "/" && req.method === "POST", "Invalid request", 400);
   const { op, version, run, input, actor, role } = await read(req);
@@ -435,8 +458,6 @@ listen(control, async (req, res, path) => {
     const trial = id("TRIAL");
     const assisted = input === "assisted";
     const t = ticket.telemetry;
-    for (const [key, session] of trials)
-      if (Date.now() - session.start >= 1800000) trials.delete(key);
     trials.set(trial, { start: Date.now(), run, assisted, actor, wrong: [] });
     return {
       trial,
@@ -462,7 +483,20 @@ listen(control, async (req, res, path) => {
         ),
       "Choose a service.",
     );
-    const correct = input.guess === ticket.diagnosis.roots.join(", ");
+    // Grade against observed checks and changed paths, independently of the suggestion.
+    const { failed, previous, samples } = ticket.site;
+    const expected = steps.filter(
+      (k) =>
+        failed &&
+        previous &&
+        failed.routes[k] !== previous.routes[k] &&
+        samples.some(
+          (p) =>
+            p.version === failed.version && p[k] === 404 && p.payment === 200,
+        ),
+    );
+    check(expected.length, "No independent result for this trial.");
+    const correct = input.guess === expected.join(", ");
     if (!correct && input.guess !== "Pass") {
       if (!a.wrong.includes(input.guess)) a.wrong.push(input.guess);
       return { retry: true, wrong: a.wrong };
@@ -540,7 +574,7 @@ listen(control, async (req, res, path) => {
       return view();
     }
     if (op === "publish") {
-      check(!t, "Open a fresh rehearsal first.");
+      check(!t || site.protected, "Open a fresh rehearsal first.");
       const profile =
         input === "blind"
           ? Math.random() > 0.5

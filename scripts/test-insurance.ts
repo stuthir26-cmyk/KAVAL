@@ -93,6 +93,8 @@ async function test() {
     await assert.rejects(command("publish", s, "both", "viewer"), /Approver/);
     const release = await command("publish", s, "both");
     const failed = await purchase(q);
+    const otherQuote = await quote();
+    assert.ok(!(await purchase(otherQuote)).policy);
     assert.ok(!failed.policy && failed.ref);
     const v = await until((v) => !!v.ticket?.diagnosis);
     assert.deepEqual(v.ticket!.diagnosis!.roots, ["checkout", "issuance"]);
@@ -138,9 +140,9 @@ async function test() {
     await command("block", v);
     await assert.rejects(command("restore", v));
     assert.equal((await purchase(q)).policy, null);
-    const repeated = await until((r) => r.impact?.failed === 2);
-    assert.equal(repeated.impact?.risk, 1199);
-    assert.equal(repeated.impact?.quotes, 1);
+    const repeated = await until((r) => r.impact?.failed === 3);
+    assert.equal(repeated.impact?.risk, 2398);
+    assert.equal(repeated.impact?.quotes, 2);
     await command("reopen", v);
     await assert.rejects(command("restore", v, undefined, "viewer"));
     const attempts = await Promise.allSettled([
@@ -157,12 +159,16 @@ async function test() {
         !!r.site?.attempts.some((a) => a.policy && a.at > r.ticket!.applied!),
     );
     assert.equal((await command("view")).ticket?.verified, undefined);
+    assert.ok((await purchase(otherQuote)).policy);
+    const partial = await until((r) => r.impact?.recovered === 1);
+    assert.equal(partial.ticket?.verified, undefined);
+    assert.equal(partial.impact?.quotes, 2);
     const policy = (await purchase(q)).policy;
     assert.ok(policy);
     assert.equal((await purchase(q)).policy, policy);
     const ok = await until((r) => !!r.ticket?.verified);
     assert.equal(ok.impact!.risk, 0);
-    assert.equal(ok.impact!.recovered, 1);
+    assert.equal(ok.impact!.recovered, 2);
     assert.equal(ok.ticket?.receipt, policy);
     assert.ok(ok.ticket?.health?.before);
     assert.equal(ok.ticket?.health?.after, 0);
@@ -185,6 +191,11 @@ async function test() {
     );
     writeFileSync(file, trusted);
     const built = await command("activate", reviewed, p.green.revision);
+    await assert.rejects(command("publish", built, "policy"), /404/);
+    assert.equal(
+      (await command("view")).site?.active.version,
+      built.site?.active.version,
+    );
     const guarded = await command("challenge", built);
     assert.ok(guarded.site!.blocked);
     assert.equal(guarded.site?.active.version, p.green.revision);
