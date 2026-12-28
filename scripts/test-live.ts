@@ -391,20 +391,24 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
   });
 
   await run("Approvals: two at once, one goes through and the fix runs once; a refused fix releases the lock", async () => {
-    const { mkdtempSync, writeFileSync, chmodSync, readFileSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { loadIncidents, approveIncident } = await import("../src/lib/live/incidents");
+    const { loadIncidents, approveIncident: approve } = await import("../src/lib/live/incidents");
     const { proposalSig } = await import("../src/lib/actions");
-    // A fake kubectl: reads answer with a deployment at 0 copies; the real change waits 0.3 s so two approvals can overlap.
-    const dir = mkdtempSync(`${tmpdir()}/kaval-kubectl-`);
-    const log = `${dir}/calls.log`;
-    writeFileSync(
-      `${dir}/kubectl`,
-      `#!/bin/sh\necho "$@" >> "${log}"\ncase "$*" in\n*get*) echo '{"metadata":{"name":"payment","namespace":"otel-demo","annotations":{"deployment.kubernetes.io/revision":"4"}},"spec":{"replicas":0,"template":{"spec":{"containers":[]}}}}';;\n*dry-run*) echo "dry ok";;\n*) sleep 0.3; echo "scaled";;\nesac\n`,
-    );
-    chmodSync(`${dir}/kubectl`, 0o755);
-    const saved = { path: process.env.PATH, secret: process.env.KAVAL_SECRET };
-    process.env.PATH = `${dir}:${saved.path}`;
+    // Avoid shell stubs. On Windows they can fall through to an installed kubectl.
+    const calls: string[] = [];
+    const fake = async (args: string[]) => {
+      calls.push(args.join(" "));
+      if (args[0] === "get") {
+        return JSON.stringify({
+          metadata: { name: "payment", namespace: "otel-demo", annotations: { "deployment.kubernetes.io/revision": "4" } },
+          spec: { replicas: 0, template: { spec: { containers: [] } } },
+        });
+      }
+      if (args.includes("--dry-run=server")) return "dry ok";
+      await new Promise(resolve => setTimeout(resolve, 300));
+      return "scaled";
+    };
+    const approveIncident = (id: string, actor: string) => approve(id, actor, fake);
+    const savedSecret = process.env.KAVAL_SECRET;
     process.env.KAVAL_SECRET = "x".repeat(40);
     const make = (id: string, replicas: number): { id: string; action: ProposedAction } => {
       const action: ProposedAction = { id: "A-payment", title: "Scale payment back to 1", command: "", apply_command: "kubectl scale deployment/payment --replicas=1 -n otel-demo", diff: "", risk: "low", reversible: true, target: { namespace: "otel-demo", deployment: "payment", replicas } };
@@ -420,7 +424,8 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
       const loser = x.ok ? y : x;
       assert.equal(loser.ok, false);
       assert.equal(loser.status, 409);
-      const realChanges = readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("scale") && !l.includes("dry-run"));
+      const realChanges = calls.filter((l) => l.startsWith("scale") && !l.includes("dry-run"));
+      assert.equal(calls.filter(l => l.includes("dry-run")).length, 1);
       assert.equal(realChanges.length, 1, "the cluster is changed once");
       assert.equal((x.ok ? x : y).incident!.apply!.before_replicas, 0, "the copy count before the fix is kept for undo");
 
@@ -432,10 +437,8 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
       assert.equal(refused.incident!.state, "awaiting_approval", "the lock is released so an approver can try again");
       assert.equal(refused.incident!.approval, undefined);
     } finally {
-      for (const [k, v] of [["PATH", saved.path], ["KAVAL_SECRET", saved.secret]] as const) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-      }
+      if (savedSecret === undefined) delete process.env.KAVAL_SECRET;
+      else process.env.KAVAL_SECRET = savedSecret;
     }
   });
 

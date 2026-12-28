@@ -5,6 +5,7 @@ import type { AuditEntry, Verdict } from "./types";
 
 export interface PostmortemOptions {
   scenarioTitle?: string;
+  timeline?: { time: string; actor: string; text: string }[];
   diagnosis?: { decision: "confirm" | "correct" | "reject"; service?: string };
 }
 
@@ -82,7 +83,11 @@ export function buildPostmortemDraft(
   } else {
     lines.push(`- **Proposed step:** None on allowlist.`);
   }
-  if (relatedAudit.length) {
+  if (opts.timeline?.length) {
+    for (const n of opts.timeline) {
+      lines.push("- " + n.time + " · " + n.actor + " · " + n.text.replace(/[\r\n]+/g, " "));
+    }
+  } else if (relatedAudit.length) {
     for (const entry of relatedAudit) {
       lines.push(`- \`${entry.ts}\` — **${entry.decision}** (${entry.actor}): ${entry.detail}`);
     }

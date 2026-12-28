@@ -450,7 +450,7 @@ function Diagram({
   );
 }
 
-function Explorer({ id, data, lanes, verdict, onEvidence, source, replayRequest, startAt, positionRef }: Props & { data: ServiceMapData }) {
+export function Explorer({ id, data, lanes, verdict, onEvidence, source, replayRequest, startAt, positionRef }: Props & { data: ServiceMapData }) {
   const last = data.points - 1;
   const first = Math.min(...data.services.map((s) => s.onset?.index ?? Infinity));
   const initial = data.services.find((s) => s.onset?.index === first) ?? data.services.find((s) => s.alerts.length) ?? data.services[0];

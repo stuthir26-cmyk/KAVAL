@@ -30,6 +30,7 @@ export interface ScenarioSummary {
   lanes?: LanesData;
 }
 interface Health {
+  recovery_lab?: boolean;
   gemini_configured: boolean;
   model: string;
   apply_mode: "live" | "simulated";
@@ -399,6 +400,7 @@ export default function Workspace() {
           </span>
           <span className="sr-only">Audit log</span>
         </button>
+        {health?.recovery_lab && <Link href="/recovery" className="btn">Recovery lab</Link>}
         {live.data?.me ? (
           <Account person={live.data.me} />
         ) : (

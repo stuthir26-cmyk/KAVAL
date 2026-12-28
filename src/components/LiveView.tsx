@@ -119,7 +119,7 @@ const STEPS: { key: keyof Incident["times"]; label: string }[] = [
   { key: "investigate_at", label: "Investigating" },
   { key: "verdict_at", label: "Verdict" },
   { key: "approved_at", label: "Approval" },
-  { key: "applied_at", label: "Fixed" },
+  { key: "applied_at", label: "Change applied" },
   { key: "recovered_at", label: "Recovered" },
 ];
 

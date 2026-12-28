@@ -1,0 +1,966 @@
+{
+  "id": "INC-C0EFD2DC",
+  "opened": "2026-12-28T14:28:29.814Z",
+  "run": "RUN-2D105ACF",
+  "owner": "",
+  "notes": [
+    {
+      "actor": "Monitor",
+      "text": "Purchase failed · REQ-C4FC80DB · opened automatically",
+      "time": "2026-12-28T14:28:30.431Z"
+    },
+    {
+      "actor": "Kaval",
+      "text": "Matched changed routes to failed checks. Waiting for approval.",
+      "time": "2026-12-28T14:28:30.445Z"
+    },
+    {
+      "actor": "QA",
+      "text": "Approved rollback of 328a8da0f380",
+      "time": "2026-12-28T14:28:35.861Z"
+    },
+    {
+      "actor": "Kaval",
+      "text": "Trial passed. Restored ed762c887fde. Waiting for purchase verification.",
+      "time": "2026-12-28T14:28:35.906Z"
+    },
+    {
+      "actor": "Monitor",
+      "text": "Checkout verified · AT-713357A2 · three healthy checks",
+      "time": "2026-12-28T14:28:40.360Z"
+    },
+    {
+      "actor": "QA",
+      "text": "Prepared 8f5b18f16146 · tests passed",
+      "time": "2026-12-28T14:28:48.054Z"
+    },
+    {
+      "actor": "QA",
+      "text": "Reviewed and released 8f5b18f16146",
+      "time": "2026-12-28T14:28:53.907Z"
+    },
+    {
+      "actor": "QA",
+      "text": "Rejected the original bad release. checkout refused on /v2/authorize (HTTP 404)",
+      "time": "2026-12-28T14:28:59.198Z"
+    }
+  ],
+  "site": {
+    "run": "RUN-2D105ACF",
+    "active": {
+      "version": "8f5b18f16146",
+      "routes": {
+        "checkout": "/v1/authorize",
+        "issuance": "/v1/issue"
+      },
+      "at": "2026-12-28T14:28:53.903Z"
+    },
+    "previous": {
+      "version": "ed762c887fde",
+      "routes": {
+        "checkout": "/v1/authorize",
+        "issuance": "/v1/issue"
+      },
+      "at": "2026-12-28T14:26:26.748Z"
+    },
+    "repaired": true,
+    "protected": true,
+    "samples": [
+      {
+        "at": "2026-12-28T14:28:03.387Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:04.401Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:05.403Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:06.420Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:07.428Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:08.435Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:09.435Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:10.433Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:11.449Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:12.449Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:13.453Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:14.464Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:15.470Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:16.482Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:17.482Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:18.471Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:19.489Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:20.486Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:21.487Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:22.506Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:23.503Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:24.531Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:25.524Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:26.535Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:27.546Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:28.563Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:29.566Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:30.567Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:31.578Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:32.566Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:33.579Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:34.596Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:35.611Z",
+        "version": "328a8da0f380",
+        "checkout": 404,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:36.617Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:37.617Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:38.628Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:39.633Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:40.637Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:41.643Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:42.651Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:43.643Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:44.646Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:45.659Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:48.056Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:49.061Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:50.060Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:51.066Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:52.091Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:53.900Z",
+        "version": "ed762c887fde",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:54.918Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:55.908Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:56.914Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:57.926Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:58.940Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:28:59.956Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:29:00.947Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:29:01.949Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      },
+      {
+        "at": "2026-12-28T14:29:02.941Z",
+        "version": "8f5b18f16146",
+        "checkout": 200,
+        "issuance": 200,
+        "payment": 200
+      }
+    ],
+    "attempts": [
+      {
+        "ref": "REQ-C4FC80DB",
+        "quote": "quote-1",
+        "price": 1199,
+        "at": "2026-12-28T14:28:29.814Z",
+        "version": "328a8da0f380",
+        "result": {
+          "checkout": 404,
+          "issuance": 0
+        },
+        "duration": 3
+      },
+      {
+        "ref": "REQ-45921445",
+        "quote": "quote-1",
+        "price": 1199,
+        "at": "2026-12-28T14:28:39.778Z",
+        "version": "ed762c887fde",
+        "result": {
+          "checkout": 200,
+          "issuance": 200
+        },
+        "duration": 29,
+        "policy": "AT-713357A2"
+      },
+      {
+        "ref": "REQ-4D15236B",
+        "quote": "quote-2",
+        "price": 1199,
+        "at": "2026-12-28T14:29:03.193Z",
+        "version": "8f5b18f16146",
+        "result": {
+          "checkout": 200,
+          "issuance": 200
+        },
+        "duration": 4,
+        "policy": "AT-DC363191"
+      }
+    ],
+    "failed": {
+      "version": "328a8da0f380",
+      "routes": {
+        "checkout": "/v2/authorize",
+        "issuance": "/v1/issue"
+      },
+      "at": "2026-12-28T14:28:26.806Z"
+    },
+    "decoy": "2026-12-28T14:28:26.848Z",
+    "proof": {
+      "corrected": {
+        "version": "8f5b18f16146",
+        "routes": {
+          "checkout": "/v1/authorize",
+          "issuance": "/v1/issue"
+        },
+        "at": "2026-12-28T14:28:46.208Z"
+      },
+      "red": {
+        "revision": "328a8da0f380",
+        "code": 1,
+        "log": "✖ Fresh checkout can authorize and issue a test policy (46.7646ms)\n✖ Release validation refuses the original bad deployment (1.045ms)\n✔ Release validation accepts this candidate (0.1646ms)\nℹ tests 3\nℹ suites 0\nℹ pass 1\nℹ fail 2\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 393.4426\n\n✖ failing tests:\n\ntest at regression.mjs:20:1\n✖ Fresh checkout can authorize and issue a test policy (46.7646ms)\n  AssertionError [ERR_ASSERTION]: checkout route is unavailable\n  \n  404 !== 200\n  \n      at TestContext.<anonymous> (./regression.mjs:22:12)\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {\n    generatedMessage: false,\n    code: 'ERR_ASSERTION',\n    actual: 404,\n    expected: 200,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }\n\ntest at regression.mjs:28:1\n✖ Release validation refuses the original bad deployment (1.045ms)\n  AssertionError [ERR_ASSERTION]: Missing expected rejection.\n      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n      at async TestContext.<anonymous> (./regression.mjs:29:3)\n      at async Test.run (node:internal/test_runner/test:1389:7)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {\n    generatedMessage: false,\n    code: 'ERR_ASSERTION',\n    actual: undefined,\n    expected: /refused/,\n    operator: 'rejects',\n    diff: 'simple'\n  }\n"
+      },
+      "green": {
+        "revision": "8f5b18f16146",
+        "code": 0,
+        "log": "✔ Fresh checkout can authorize and issue a test policy (49.5622ms)\n✔ Release validation refuses the original bad deployment (6.0468ms)\n✔ Release validation accepts this candidate (26.1288ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 428.5839\n"
+      },
+      "ready": true,
+      "diff": "diff --git a/regression.mjs b/regression.mjs\nnew file mode 100644\nindex 0000000..9ec1f85\n--- /dev/null\n+++ b/regression.mjs\n@@ -0,0 +1,33 @@\n+import { test } from \"node:test\";\n+import assert from \"node:assert/strict\";\n+import { readFileSync } from \"node:fs\";\n+import { validate } from \"./validate.mjs\";\n+\n+const config = JSON.parse(readFileSync(\"routes.json\", \"utf8\"));\n+const original = JSON.parse(process.env.ORIGINAL_FAILURE);\n+async function probe(service, path) {\n+  const res = await fetch(process.env.PROVIDER + path, {\n+    method: \"POST\",\n+    headers: {\n+      authorization: \"Bearer \" + process.env.KAVAL_LAB_TOKEN,\n+      \"content-type\": \"application/json\",\n+    },\n+    body: JSON.stringify({ probe: true, service }),\n+  });\n+  await res.text();\n+  return res.status;\n+}\n+test(\"Fresh checkout can authorize and issue a test policy\", async () => {\n+  for (const step of [\"checkout\", \"issuance\"])\n+    assert.equal(\n+      await probe(step, config[step]),\n+      200,\n+      step + \" route is unavailable\",\n+    );\n+});\n+test(\"Release validation refuses the original bad deployment\", async () => {\n+  await assert.rejects(validate(original, probe), /refused/);\n+});\n+test(\"Release validation accepts this candidate\", async () => {\n+  await validate(config, probe);\n+});\ndiff --git a/routes.json b/routes.json\nindex d495441..f150aa1 100644\n--- a/routes.json\n+++ b/routes.json\n@@ -1,4 +1,4 @@\n {\n-  \"checkout\": \"/v2/authorize\",\n+  \"checkout\": \"/v1/authorize\",\n   \"issuance\": \"/v1/issue\"\n }\ndiff --git a/validate.mjs b/validate.mjs\nindex 305b679..d30b201 100644\n--- a/validate.mjs\n+++ b/validate.mjs\n@@ -1,6 +1,11 @@\n-// Release validation used by the original insurer.\n-export async function validate(routes) {\n+// Check the actual contract before switching the active configuration.\n+export async function validate(routes, probe) {\n   for (const service of [\"checkout\", \"issuance\"]) {\n     if (!/^\\/v\\d+\\/[a-z]+$/.test(routes[service])) throw Error(\"Invalid route\");\n+    const status = await probe(service, routes[service]);\n+    if (status !== 200)\n+      throw Error(\n+        service + \" refused on \" + routes[service] + \" (HTTP \" + status + \")\",\n+      );\n   }\n }",
+      "created": "2026-12-28T14:28:48.050Z"
+    },
+    "blocked": "checkout refused on /v2/authorize (HTTP 404)"
+  },
+  "telemetry": {
+    "services": [
+      "storefront",
+      "checkout",
+      "issuance",
+      "payment"
+    ],
+    "topology": {
+      "storefront": [
+        "checkout",
+        "issuance"
+      ],
+      "checkout": [
+        "payment"
+      ],
+      "issuance": [
+        "payment"
+      ],
+      "payment": []
+    },
+    "start": "2026-12-28T14:28:03.387Z",
+    "step_s": 1,
+    "points": 27,
+    "source": "recorded: local insurance",
+    "metrics": {
+      "checkout": {
+        "error_rate": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      },
+      "issuance": {
+        "error_rate": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "payment": {
+        "error_rate": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "logs": [
+      {
+        "ts": "2026-12-28T14:28:29.814Z",
+        "service": "checkout",
+        "trace_id": "REQ-C4FC80DB",
+        "level": "ERROR",
+        "msg": "Provider POST /v2/authorize returned HTTP 404"
+      }
+    ],
+    "spans": [
+      {
+        "service": "storefront",
+        "trace_id": "REQ-C4FC80DB",
+        "span_id": "REQ-C4FC80DB",
+        "op": "Submit quote",
+        "status": "ERROR",
+        "duration_ms": 3,
+        "ts": "2026-12-28T14:28:29.814Z"
+      },
+      {
+        "service": "checkout",
+        "trace_id": "REQ-C4FC80DB",
+        "span_id": "REQ-C4FC80DB-checkout",
+        "parent": "REQ-C4FC80DB",
+        "op": "POST /v2/authorize",
+        "status": "ERROR",
+        "duration_ms": 3,
+        "ts": "2026-12-28T14:28:29.814Z"
+      }
+    ],
+    "events": [],
+    "changes": [
+      {
+        "service": "checkout",
+        "kind": "config",
+        "ts": "2026-12-28T14:28:26.806Z",
+        "previous": "/v1/authorize",
+        "detail": "/v2/authorize"
+      },
+      {
+        "service": "storefront",
+        "kind": "config",
+        "ts": "2026-12-28T14:28:26.848Z",
+        "detail": "Updated support label"
+      }
+    ],
+    "alerts": [
+      {
+        "name": "PurchaseFailed",
+        "service": "storefront",
+        "severity": "critical",
+        "ts": "2026-12-28T14:28:29.814Z"
+      }
+    ],
+    "missing": []
+  },
+  "diagnosis": {
+    "verdict": {
+      "investigation_id": "a904b79a-36d6-4b2e-a0a4-668cb19db380",
+      "suspects": [
+        {
+          "service": "checkout",
+          "onset": "2026-12-28T14:28:27.387Z",
+          "signals": [
+            "error_rate"
+          ],
+          "alerts": 0,
+          "score": 1.261,
+          "evidence_ids": [
+            "E-02",
+            "E-03",
+            "E-04",
+            "E-05"
+          ]
+        }
+      ],
+      "missing": [],
+      "created_at": "2026-12-28T14:28:30.441Z",
+      "services": [
+        "storefront",
+        "checkout",
+        "issuance",
+        "payment"
+      ],
+      "agent_steps": [],
+      "similar": [],
+      "mode": "fallback",
+      "fallback_reason": "Gemini disabled for this run.",
+      "top": {
+        "service": "checkout",
+        "cause_type": "bad_config",
+        "summary": "Rule-based ranking points at checkout (bad config). AI review unavailable."
+      },
+      "confidence": 0.5,
+      "confidence_notes": [
+        "Rule-based only, so confidence is capped at 50%."
+      ],
+      "hypotheses": [
+        {
+          "id": "H1",
+          "service": "checkout",
+          "cause_type": "bad_config",
+          "cause": "Rule-based guess: bad config in checkout",
+          "support_ids": [
+            "E-02",
+            "E-03",
+            "E-04",
+            "E-05"
+          ],
+          "tests": [
+            {
+              "tool": "onset_order",
+              "args": {
+                "service": "checkout"
+              },
+              "claim": "If checkout is the root cause, none of its dependencies broke before it.",
+              "evidence_ids": [
+                "E-02"
+              ],
+              "passed": true,
+              "finding": "No dependency of checkout broke before it (its onset 14:28:27)."
+            },
+            {
+              "tool": "metric_anomalous",
+              "args": {
+                "service": "checkout",
+                "metric": "error_rate"
+              },
+              "claim": "If checkout is the root cause, its own error_rate left its normal band.",
+              "evidence_ids": [
+                "E-02"
+              ],
+              "passed": true,
+              "finding": "checkout error_rate left its band at 14:28:27."
+            }
+          ],
+          "status": "surviving",
+          "score": 1
+        }
+      ],
+      "claims": [
+        {
+          "text": "Supporting telemetry for checkout.",
+          "evidence_ids": [
+            "E-02",
+            "E-03",
+            "E-04",
+            "E-05"
+          ],
+          "verified": true
+        }
+      ],
+      "uncertainty": [
+        "No AI review: causes are guessed by rules from signal shapes and change records."
+      ],
+      "evidence": [
+        {
+          "source": "alert",
+          "service": "*",
+          "ts": "2026-12-28T14:28:29.814Z",
+          "ts_end": "2026-12-28T14:28:29.814Z",
+          "text": "1 alert firings across 1 services: storefront 1",
+          "raw": [
+            {
+              "name": "PurchaseFailed",
+              "service": "storefront",
+              "severity": "critical",
+              "ts": "2026-12-28T14:28:29.814Z"
+            }
+          ],
+          "id": "E-01"
+        },
+        {
+          "source": "metric",
+          "service": "checkout",
+          "ts": "2026-12-28T14:28:19.387Z",
+          "ts_end": "2026-12-28T14:28:29.387Z",
+          "text": "checkout error_rate left its normal band at 14:28:27: 0.0% typical, band ≤ 2.0%, peak 100%",
+          "raw": {
+            "metric": "error_rate",
+            "onset": "2026-12-28T14:28:27.387Z",
+            "band": 0.02,
+            "step_s": 1,
+            "start": "2026-12-28T14:28:19.387Z",
+            "values": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              1,
+              1
+            ],
+            "onset_offset": 8
+          },
+          "id": "E-02"
+        },
+        {
+          "source": "log",
+          "service": "checkout",
+          "ts": "2026-12-28T14:28:29.814Z",
+          "text": "checkout ERROR ×1 from 14:28:29: \"Provider POST /v2/authorize returned HTTP 404\"",
+          "raw": [
+            {
+              "ts": "2026-12-28T14:28:29.814Z",
+              "service": "checkout",
+              "trace_id": "REQ-C4FC80DB",
+              "level": "ERROR",
+              "msg": "Provider POST /v2/authorize returned HTTP 404"
+            }
+          ],
+          "id": "E-03"
+        },
+        {
+          "source": "change",
+          "service": "checkout",
+          "ts": "2026-12-28T14:28:26.806Z",
+          "text": "config change on checkout at 14:28:26: /v2/authorize (was /v1/authorize)",
+          "raw": {
+            "service": "checkout",
+            "kind": "config",
+            "ts": "2026-12-28T14:28:26.806Z",
+            "previous": "/v1/authorize",
+            "detail": "/v2/authorize"
+          },
+          "id": "E-04"
+        },
+        {
+          "source": "trace",
+          "service": "checkout",
+          "ts": "2026-12-28T14:28:29.814Z",
+          "text": "trace REQ-C4FC: span POST /v2/authorize on checkout returned ERROR at 14:28:29 (2 spans in trace)",
+          "raw": [
+            {
+              "service": "storefront",
+              "trace_id": "REQ-C4FC80DB",
+              "span_id": "REQ-C4FC80DB",
+              "op": "Submit quote",
+              "status": "ERROR",
+              "duration_ms": 3,
+              "ts": "2026-12-28T14:28:29.814Z"
+            },
+            {
+              "service": "checkout",
+              "trace_id": "REQ-C4FC80DB",
+              "span_id": "REQ-C4FC80DB-checkout",
+              "parent": "REQ-C4FC80DB",
+              "op": "POST /v2/authorize",
+              "status": "ERROR",
+              "duration_ms": 3,
+              "ts": "2026-12-28T14:28:29.814Z"
+            }
+          ],
+          "id": "E-05"
+        },
+        {
+          "source": "change",
+          "service": "storefront",
+          "ts": "2026-12-28T14:28:26.848Z",
+          "text": "config change on storefront at 14:28:26: Updated support label",
+          "raw": {
+            "service": "storefront",
+            "kind": "config",
+            "ts": "2026-12-28T14:28:26.848Z",
+            "detail": "Updated support label"
+          },
+          "id": "E-06"
+        }
+      ],
+      "action": null,
+      "stats": {
+        "alerts_in": 1,
+        "incidents_out": 1,
+        "evidence_items": 6,
+        "raw_items": 87,
+        "prompt_tokens": 0,
+        "output_tokens": 0,
+        "gemini_calls": 0,
+        "retries": 0,
+        "citation_validity": 1,
+        "elapsed_ms": 6,
+        "est_cost_usd": 0
+      }
+    },
+    "roots": [
+      "checkout"
+    ],
+    "confirmed": true,
+    "providerOK": true
+  },
+  "applied": "2026-12-28T14:28:35.906Z",
+  "verified": "2026-12-28T14:28:40.360Z",
+  "receipt": "AT-713357A2"
+}

@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "phase2": "tsx lab/start.ts",
+    "test:phase2": "tsx scripts/test-insurance.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -27,7 +29,7 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
-    "@types/node": "^20",
+    "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",

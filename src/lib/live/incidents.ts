@@ -13,7 +13,7 @@ import { investigate } from "../investigate";
 import { collectLiveTelemetry, promBatchQueries } from "../sources/live";
 import { appendAudit, loadDoc, pastIncidents, saveDoc, saveInvestigation } from "../store";
 import type { ProposedAction, Verdict } from "../types";
-import { kubectlJson, NAMESPACE, revisionOf, type K8sDeployment } from "./k8s";
+import { kubectl, NAMESPACE, revisionOf, type K8sDeployment } from "./k8s";
 import { expectKavalChange, startWatcher } from "./watcher";
 
 const run = promisify(execFile);
@@ -254,13 +254,12 @@ async function runInvestigation(id: string) {
 
 // ---- 3. approval and the real fix
 
-async function deployment(name: string): Promise<K8sDeployment> {
-  return kubectlJson<K8sDeployment>(["get", `deployment/${name}`, "-n", NAMESPACE()]);
-}
-
 export type ApproveResult = { ok: true; incident: Incident } | { ok: false; status: number; error: string; incident?: Incident };
 
-export async function approveIncident(id: string, by: string): Promise<ApproveResult> {
+export async function approveIncident(id: string, by: string, execute = kubectl): Promise<ApproveResult> {
+  async function deployment(name: string): Promise<K8sDeployment> {
+    return JSON.parse(await execute(["get", `deployment/${name}`, "-n", NAMESPACE(), "-o", "json"]));
+  }
   const problem = liveModeProblem();
   if (problem) return { ok: false, status: 503, error: problem };
   await loadIncidents();
@@ -317,12 +316,12 @@ export async function approveIncident(id: string, by: string): Promise<ApproveRe
   const args = action.apply_command.split(" ").slice(1); // the allowlist guarantees plain kubectl, no shell
   inc.apply = before ? { before_replicas: before.spec.replicas ?? 1, before_revision: revisionOf(before) } : {};
   try {
-    const dry = await run("kubectl", [...args, "--dry-run=server"], { timeout: 20000 });
-    inc.apply.dry_run = dry.stdout.trim().slice(0, 600);
+    const dry = await execute([...args, "--dry-run=server"], 20000);
+    inc.apply.dry_run = dry.trim().slice(0, 600);
     say(inc, `Trial run passed: ${inc.apply.dry_run || "ok"}`);
     if (target) expectKavalChange(target.deployment);
-    const real = await run("kubectl", args, { timeout: 20000 });
-    inc.apply.output = real.stdout.trim().slice(0, 600);
+    const real = await execute(args, 20000);
+    inc.apply.output = real.trim().slice(0, 600);
     inc.times.applied_at = now();
     if (target) {
       const after = await deployment(target.deployment).catch(() => null);

@@ -3,6 +3,9 @@ import { appendAudit } from "@/lib/store";
 
 // The engineer confirms, corrects or rejects the diagnosis. Every decision is audited.
 export async function POST(req: Request) {
+  if (process.env.KAVAL_LIVE === "true" && !personFromRequest(req)) {
+    return Response.json({ error: "Sign in to record a live decision." }, { status: 401 });
+  }
   const b = await req.json().catch(() => null);
   if (!b?.investigation_id || !["confirm", "correct", "reject"].includes(b.decision)) {
     return Response.json({ error: "Need investigation_id and decision (confirm, correct or reject)." }, { status: 400 });

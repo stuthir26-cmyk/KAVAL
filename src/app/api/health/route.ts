@@ -10,6 +10,7 @@ import { liveModeProblem } from "@/lib/actions";
 export async function GET() {
   await connection();
   return Response.json({
+    recovery_lab: Boolean(process.env.KAVAL_LAB_TOKEN) && !process.env.VERCEL,
     gemini_configured: geminiConfigured(),
     model: DEFAULT_MODEL,
     apply_mode: process.env.KAVAL_ALLOW_APPLY === "true" && !process.env.VERCEL ? "live" : "simulated",

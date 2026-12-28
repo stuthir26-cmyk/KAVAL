@@ -1,4 +1,5 @@
 import { SCENARIOS } from "@/fixtures";
+import { personFromRequest } from "@/lib/live/auth";
 import { investigate } from "@/lib/investigate";
 import { matchAlertToScenario } from "@/lib/match-alert";
 import { collectLiveTelemetry, liveSourceConfigured } from "@/lib/sources/live";
@@ -24,6 +25,9 @@ export async function POST(req: Request) {
     body = await req.json();
   } catch {
     return Response.json({ error: "Request body must be JSON." }, { status: 400 });
+  }
+  if ((body?.live || process.env.KAVAL_LIVE === "true") && !personFromRequest(req)) {
+    return Response.json({ error: "Sign in to investigate in live mode." }, { status: 401 });
   }
   let telemetry: Telemetry | undefined;
   let scenarioId = body.scenario_id;
