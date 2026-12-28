@@ -7,13 +7,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { collectLiveTelemetry, OTEL_SERVICES, parseOpenSearchHit, promBatchQueries, splitByService, matchService, jaegerSpans } from "../src/lib/sources/live";
+import { ATLAS_CALLS, collectLiveTelemetry, OTEL_SERVICES, parsePodLog, parseOpenSearchHit, promBatchQueries, splitByService, matchService, jaegerSpans } from "../src/lib/sources/live";
 import { serviceOfObject } from "../src/lib/live/k8s";
 import { diffSnaps, podEvents, snapOf, type DeploySnap } from "../src/lib/live/watcher";
 import { investigate } from "../src/lib/investigate";
 import { checkPolicy, proposeAction } from "../src/lib/actions";
-import { analyse } from "../src/lib/analysis";
-import { markSettled } from "../src/lib/changes";
+import { analyse, rankSuspects } from "../src/lib/analysis";
+import { markSettled, reversibleChange } from "../src/lib/changes";
 import type { ChangeRecord, ProposedAction, Telemetry } from "../src/lib/types";
 
 const SERVICES = [...OTEL_SERVICES];
@@ -182,6 +182,65 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.ok(q.available.some((x) => x.includes("k8s_deployment_available")));
     const m = splitByService([{ metric: { k8s_container_name: "cart" }, values: [[1, "64"]] }, { metric: { k8s_container_name: "otel-collector" }, values: [[1, "1"]] }], SERVICES);
     assert.deepEqual([...m.keys()], ["cart"]);
+  });
+
+  await run("Atlas: Kaval's service map matches the addresses in the manifests", async () => {
+    const yaml = ["services", "payment"].map((f) => readFileSync(`deploy/atlas/${f}.yaml`, "utf8")).join("\n---\n");
+    const calls: Record<string, string[]> = { database: [] };
+    for (const doc of yaml.split("\n---\n").filter((d) => d.includes("kind: Deployment"))) {
+      const name = doc.match(/\n {2}name: (\S+)/)![1];
+      if (name !== "traffic") calls[name] = [...doc.matchAll(/_URL, value: "http:\/\/([a-z]+):/g)].map((m) => m[1]).concat(doc.includes("DB_HOST") ? ["database"] : []);
+    }
+    const sorted = (g: Record<string, string[]>) => Object.fromEntries(Object.keys(g).sort().map((k) => [k, [...g[k]].sort()]));
+    assert.deepEqual(sorted(calls), sorted(ATLAS_CALLS));
+  });
+
+  await run("Back-to-back outages: an earlier outage in the window neither hides nor replaces the new one", async () => {
+    const window = (checkout: number[]): Telemetry => ({
+      start: "2026-12-28T20:45:00.000Z",
+      step_s: 15,
+      points: 40,
+      services: ["storefront", "checkout", "payment"],
+      topology: { storefront: ["checkout"], checkout: ["payment"], payment: [] },
+      metrics: { storefront: { error_rate: checkout.map((v) => v / 2) }, checkout: { error_rate: checkout }, payment: { error_rate: checkout.map(() => 0) } },
+      logs: [], spans: [], events: [], changes: [], alerts: [], missing: [],
+    });
+    const fill = (n: number, v: number) => Array<number>(n).fill(v);
+    // The real series from the first Atlas run: 14 of the 24 "normal" readings were an outage.
+    const inBaseline = [0, 0, 0.31, 0.61, 0.9, ...fill(7, 1), 0.94, 0.66, 0.38, 0.1, ...fill(19, 0), 0.07, 0.35, 0.63, 0.91, 1];
+    const a = analyse(window(inBaseline));
+    assert.ok(a.primaryOnset.checkout!.index >= 35 && a.primaryOnset.checkout!.before < 0.05);
+    assert.equal(rankSuspects(window(inBaseline), a)[0].service, "checkout");
+    // The earlier outage ended after the baseline: the onset must be the new one.
+    const afterBaseline = [...fill(20, 0), ...fill(8, 1), ...fill(7, 0), ...fill(5, 1)];
+    assert.equal(analyse(window(afterBaseline)).primaryOnset.checkout!.index, 35);
+    // The real series when checkout was broken again one minute after it was fixed.
+    const oneMinuteLater = [...fill(17, 0), 0.143, 0.4186, 0.704, ...fill(11, 1), 0.9301, 0.6624, 0.3852, 0.098, 0.0945, 0.385, 0.6866, 1, 1];
+    assert.equal(analyse(window(oneMinuteLater)).primaryOnset.checkout!.index, 36);
+  });
+
+  await run("Breaking the same setting again after Kaval's own fix still offers the undo", async () => {
+    const url = (v: string) => `PAYMENT_URL=http://payment:8080/${v}/authorize`;
+    const set = (ts: string, from: string, to: string, rev: number, by_kaval?: true): ChangeRecord => ({ ts, service: "checkout", kind: "config", detail: `env ${url(to)}`, previous: url(from), from_revision: rev, to_revision: rev + 1, ...(by_kaval ? { by_kaval } : {}) });
+    const all = [set("2026-12-28T20:57:46Z", "v1", "v2", 10), set("2026-12-28T20:59:36Z", "v2", "v1", 11, true), set("2026-12-28T21:14:12Z", "v1", "v2", 12)];
+    // As in live collection: mark with the full list, then hide Kaval's own fix.
+    const seen = markSettled(all).filter((c) => !c.by_kaval);
+    assert.equal(reversibleChange(seen, "checkout", Date.parse("2026-12-28T21:14:16Z"))?.from_revision, 12);
+    // Right after Kaval's fix nothing is left to undo.
+    assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
+  });
+
+  await run("Atlas: pod logs keep their service, level and support reference", async () => {
+    const at = "2026-12-28T20:33:05.318Z";
+    const names = Object.keys(ATLAS_CALLS);
+    assert.deepEqual(parsePodLog(`[pod/checkout-74f4fb978-7pfgb/checkout] ${at} {"level":"error","msg":"POST http://payment:8080/v2/authorize returned HTTP 404","ref":"REQ-1"}`, names), {
+      ts: at,
+      service: "checkout",
+      level: "ERROR",
+      msg: "POST http://payment:8080/v2/authorize returned HTTP 404 (REQ-1)",
+    });
+    assert.equal(parsePodLog(`[pod/database-58f45677c9-dqzb5/database] ${at} FATAL: the database system is shutting down`, names)?.level, "ERROR");
+    assert.equal(parsePodLog(`[pod/prometheus-67d66b9779-m6mmg/prometheus] ${at} error`, names), null);
   });
 
   await run("Problem 6: metrics are sent every 15 seconds and the live window is 10 minutes", async () => {

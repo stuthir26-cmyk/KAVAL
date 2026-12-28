@@ -5,7 +5,7 @@
 
 import { markSettled } from "../changes";
 import { execFile } from "node:child_process";
-import { serviceOfObject } from "../live/k8s";
+import { kubectl, serviceOfObject } from "../live/k8s";
 import { recentChanges, recentEvents, watcherSeries, watcherStatus } from "../live/watcher";
 import { promisify } from "node:util";
 import { CALLS, SERVICES, type CallGraph } from "../topology";
@@ -76,11 +76,36 @@ export const OTEL_CALLS: CallGraph = {
   kafka: [],
 };
 
+/** Atlas Travel (deploy/atlas): who calls whom. scripts/test-live.ts checks it against the manifests. */
+export const ATLAS_CALLS: CallGraph = {
+  storefront: ["pricing", "quote", "checkout", "claims", "policy"],
+  quote: ["pricing", "database"],
+  pricing: ["risk"],
+  checkout: ["policy", "customer", "quote", "payment", "notification"],
+  payment: ["fraud"],
+  policy: ["documents", "database"],
+  claims: ["policy", "notification", "database"],
+  risk: [],
+  customer: [],
+  fraud: [],
+  documents: [],
+  notification: [],
+  database: [],
+};
+
+export type Stack = "boutique" | "otel" | "atlas";
+
+/** The application this Kaval watches (KAVAL_STACK). */
+export function configuredStack(): Stack {
+  const s = process.env.KAVAL_STACK;
+  return s === "boutique" || s === "atlas" ? s : "otel";
+}
+
 export interface LiveSourceOptions {
   endMs?: number;
   stepSeconds?: number;
   points?: number;
-  stack?: "boutique" | "otel";
+  stack?: Stack;
   services?: string[];
   topology?: CallGraph;
   namespace?: string;
@@ -114,11 +139,14 @@ export function liveSourceConfigured(env: Record<string, string | undefined> = p
   return liveSourceStatus(env).configured;
 }
 
-function defaultStack(stack: "boutique" | "otel" = "boutique"): {
+function defaultStack(stack: Stack = "boutique"): {
   services: string[];
   topology: CallGraph;
   label: string;
 } {
+  if (stack === "atlas") {
+    return { services: Object.keys(ATLAS_CALLS), topology: structuredClone(ATLAS_CALLS), label: "Atlas Travel" };
+  }
   if (stack === "otel") {
     return {
       services: [...OTEL_SERVICES],
@@ -139,7 +167,7 @@ function defaultStack(stack: "boutique" | "otel" = "boutique"): {
  * exporters use (problem 5); the first candidate that returns data wins.
  * Every result is keyed by its single grouping label, matched exactly (problem 7).
  */
-export function promBatchQueries(stack: "boutique" | "otel", ns: string): Record<MetricName, string[]> {
+export function promBatchQueries(stack: Stack, ns: string): Record<MetricName, string[]> {
   const calls = "traces_span_metrics_calls_total";
   const all = `sum by (service_name) (rate(${calls}[1m]))`;
   const errs = `sum by (service_name) (rate(${calls}{status_code="STATUS_CODE_ERROR"}[1m]))`;
@@ -247,7 +275,7 @@ async function collectPrometheus(
   t: Telemetry,
   startMs: number,
   endMs: number,
-  stack: "boutique" | "otel",
+  stack: Stack,
   namespace: string,
   timeoutMs: number,
 ) {
@@ -320,6 +348,40 @@ async function collectLoki(
         msg: line.slice(0, 400),
       });
     }
+  }
+}
+
+/**
+ * One line of `kubectl logs --prefix --timestamps` -> LogLine, or null when it is not from a
+ * known service. Atlas writes JSON; anything else (the database) is kept as plain text.
+ */
+export function parsePodLog(line: string, services: string[]): LogLine | null {
+  const m = line.match(/^\[pod\/([^/\]]+)\/[^\]]+\] (\S+) (.*)$/);
+  const service = m && serviceOfObject(m[1], services);
+  if (!m || !service || !Number.isFinite(Date.parse(m[2])) || !m[3].trim()) return null;
+  let msg = m[3];
+  let level = classifyLevel(msg);
+  try {
+    const j = JSON.parse(msg) as { level?: string; msg?: string; ref?: string };
+    if (typeof j.msg === "string") {
+      msg = j.msg + (j.ref ? ` (${j.ref})` : "");
+      level = j.level === "error" ? "ERROR" : j.level === "warn" ? "WARN" : "INFO";
+    }
+  } catch {
+    /* plain text */
+  }
+  return { ts: new Date(m[2]).toISOString(), service, level, msg: msg.slice(0, 400) };
+}
+
+/** Logs straight from the cluster, for apps without a log store. Only pods that still exist. */
+async function collectPodLogs(t: Telemetry, startMs: number, endMs: number, namespace: string) {
+  const out = await kubectl(
+    ["logs", "-n", namespace, "-l", "app", "--prefix", "--timestamps", "--tail=600", `--since-time=${new Date(startMs).toISOString()}`, "--max-log-requests=40", "--ignore-errors"],
+    15000,
+  );
+  for (const raw of out.split("\n")) {
+    const line = parsePodLog(raw, t.services);
+    if (line && Date.parse(line.ts) <= endMs) t.logs.push(line);
   }
 }
 
@@ -549,7 +611,7 @@ export async function collectLiveTelemetry(
   const endMs = opts.endMs ?? Date.now();
   const startMs = endMs - points * step_s * 1000;
   const timeoutMs = opts.timeoutMs ?? 8000;
-  const namespace = opts.namespace ?? process.env.KAVAL_NAMESPACE ?? (stack === "otel" ? "otel-demo" : "default");
+  const namespace = opts.namespace ?? process.env.KAVAL_NAMESPACE ?? (stack === "otel" ? "otel-demo" : stack === "atlas" ? "atlas" : "default");
 
   const services = opts.services?.length ? [...opts.services] : defaults.services;
   const baseTopology = opts.topology ?? defaults.topology;
@@ -581,7 +643,15 @@ export async function collectLiveTelemetry(
     await collectPrometheus(promUrl, t, startMs, endMs, stack, namespace, timeoutMs);
   }
 
-  if (!lokiUrl && !opensearchUrl) {
+  const podLogs = process.env.KAVAL_POD_LOGS === "true";
+  if (podLogs) {
+    try {
+      await collectPodLogs(t, startMs, endMs, namespace);
+    } catch (e) {
+      t.missing.push({ source: "log", reason: `kubectl logs: ${(e as Error).message.slice(0, 120)}` });
+    }
+  }
+  if (!podLogs && !lokiUrl && !opensearchUrl) {
     t.missing.push({
       source: "log",
       reason: "LOKI_URL and OPENSEARCH_URL not set",

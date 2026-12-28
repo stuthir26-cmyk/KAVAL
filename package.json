@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "atlas": "tsx deploy/atlas/kaval.ts",
     "phase2": "tsx lab/start.ts",
     "test:phase2": "tsx scripts/test-insurance.ts",
     "dev": "next dev",

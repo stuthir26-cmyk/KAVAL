@@ -7,6 +7,13 @@ import { downstreamOf, graphOf, type CallGraph } from "./topology";
 export const PRIMARY: MetricName[] = ["error_rate", "p95_ms", "restarts"];
 export const SECONDARY: MetricName[] = ["cpu", "mem_mb"];
 const BASELINE_POINTS = 24; // first 6 minutes are treated as "normal"
+const HEALTHY_GAP = 2; // two normal readings end an outage, just as two high ones start it
+
+/**
+ * Failing this often is never "normal". An outage that ended a few minutes ago can sit inside
+ * the baseline; without this limit the next outage would look normal next to it.
+ */
+export const NEVER_NORMAL_ERROR_RATE = 0.2;
 
 export interface SignalOnset {
   service: string;
@@ -35,8 +42,10 @@ export function indexAt(t: Telemetry, ts: string): number {
 }
 
 function band(series: number[], metric: MetricName): { upper: number; typical: number } {
-  const base = series.slice(0, BASELINE_POINTS).filter(isNum);
-  if (!base.length) return { upper: Infinity, typical: NaN };
+  const seen = series.slice(0, BASELINE_POINTS).filter(isNum);
+  if (!seen.length) return { upper: Infinity, typical: NaN };
+  const base = metric === "error_rate" ? seen.filter((v) => v <= NEVER_NORMAL_ERROR_RATE) : seen;
+  if (!base.length) return { upper: NEVER_NORMAL_ERROR_RATE, typical: 0 };
   const mean = base.reduce((a, b) => a + b, 0) / base.length;
   const sd = Math.sqrt(base.reduce((a, b) => a + (b - mean) ** 2, 0) / base.length);
   const floor: Record<MetricName, number> = {
@@ -47,7 +56,23 @@ function band(series: number[], metric: MetricName): { upper: number; typical: n
     mem_mb: mean * 0.3,
     available: 0,
   };
-  return { upper: mean + Math.max(3 * sd, floor[metric]), typical: mean };
+  const upper = mean + Math.max(3 * sd, floor[metric]);
+  return { upper: metric === "error_rate" ? Math.min(upper, NEVER_NORMAL_ERROR_RATE) : upper, typical: mean };
+}
+
+/**
+ * Where the outage starts: two readings in a row above normal. If the series recovered and
+ * then broke again, the latest outage counts, because that is the one being asked about.
+ */
+function onsetIndex(series: number[], upper: number): number {
+  let onset = -1;
+  let healthy = 0;
+  for (let i = BASELINE_POINTS; i < series.length - 1; i++) {
+    const high = isNum(series[i]) && series[i] > upper;
+    if (high && isNum(series[i + 1]) && series[i + 1] > upper && (onset < 0 || healthy >= HEALTHY_GAP)) onset = i;
+    healthy = high ? 0 : healthy + 1;
+  }
+  return onset;
 }
 
 export function analyse(t: Telemetry): Analysis {
@@ -59,14 +84,10 @@ export function analyse(t: Telemetry): Analysis {
       const series = (m[metric] ?? []).map((v) => (v === null ? NaN : v)) as number[];
       if (!series.length) continue;
       const { upper, typical } = band(series, metric);
-      for (let i = BASELINE_POINTS; i < series.length - 1; i++) {
-        const a = series[i];
-        const b = series[i + 1];
-        if (isNum(a) && isNum(b) && a > upper && b > upper) {
-          const peak = Math.max(...series.slice(i).filter(isNum));
-          list.push({ service: s, metric, index: i, ts: tsAt(t, i), band: upper, before: typical, after: peak });
-          break;
-        }
+      const i = onsetIndex(series, upper);
+      if (i >= 0) {
+        const peak = Math.max(...series.slice(i).filter(isNum));
+        list.push({ service: s, metric, index: i, ts: tsAt(t, i), band: upper, before: typical, after: peak });
       }
       // Series that stops reporting (pods gone) counts as a primary "absent" onset.
       // Not on live clusters, where we know the replica count: there, a service that simply
