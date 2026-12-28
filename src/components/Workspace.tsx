@@ -4,9 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuditEntry, Verdict, Hypothesis } from "@/lib/types";
 import EvidencePanel from "./EvidencePanel";
 import { LiveInbox, LiveSheet, useLive } from "./LiveView";
-import Lanes from "./Lanes";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { ChevronDown, History, SlidersHorizontal, ScanSearch } from "lucide-react";
+import Brand from "./Brand";
+import Account from "./Account";
 import type { Lanes as LanesData } from "@/lib/lanes";
 import { IconFail, IconPass, IconUnknown, IconWarn } from "./Icons";
+
+const ServiceMap = dynamic(() => import("./ServiceMap"));
 
 interface ScenarioSummary {
   id: string;
@@ -90,6 +96,9 @@ export default function Workspace() {
   const [busy, setBusy] = useState<string | null>(null);
   const [judgeMode, setJudgeMode] = useState(false);
   const live = useLive();
+  const [inboxOpen,setInboxOpen] = useState(false);
+  const sheet = useRef<HTMLElement>(null);
+  const demoMenu = useRef<HTMLDetailsElement>(null);
   const [liveId, setLiveId] = useState<string | null>(null);
   const autoPicked = useRef<string | null>(null);
   // A new live incident opens by itself: nobody has to click anything.
@@ -98,10 +107,13 @@ export default function Workspace() {
     if (newestOpen && autoPicked.current !== newestOpen) {
       autoPicked.current = newestOpen;
       setLiveId(newestOpen);
+      setPanelOpen(false);
+      setInboxOpen(false);
     }
   }, [newestOpen]);
   const pickLive = (id: string) => {
     setLiveId(id);
+    setPanelOpen(false);
     if (window.matchMedia("(max-width: 799px)").matches) requestAnimationFrame(() => document.getElementById("live-sheet")?.scrollIntoView({ block: "start" }));
   };
   const liveShown = liveId && live.data?.live && live.data.me ? liveId : null;
@@ -114,7 +126,8 @@ export default function Workspace() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Server returned ${r.status}`))))
       .then((list: ScenarioSummary[]) => {
         setScenarios(list);
-        setSelectedId((cur) => cur ?? list[0]?.id ?? null);
+        const id = new URLSearchParams(window.location.search).get("incident");
+        setSelectedId(cur => cur ?? list.find(s => s.id === id)?.id ?? list[0]?.id ?? null);
       })
       .catch((e) => setListError(e.message));
     fetch("/api/health")
@@ -151,14 +164,33 @@ export default function Workspace() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPanelOpen(false);
+      if (e.key === "Escape") {
+        setPanelOpen(false);
+        if (demoMenu.current) demoMenu.current.open = false;
+        setInboxOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const outside = (e: PointerEvent) => {
+      if (demoMenu.current && !demoMenu.current.contains(e.target as Node)) demoMenu.current.open = false;
+    };
+    window.addEventListener("pointerdown", outside);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", outside);
+    };
   }, []);
 
   const scenario = scenarios?.find((s) => s.id === selectedId) ?? null;
   const cs: CaseState = (selectedId && cases[selectedId]) || {};
+  useEffect(() => {
+    sheet.current?.scrollTo(0,0);
+    if (selectedId && !liveShown) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("incident",selectedId);
+      window.history.replaceState(null,"",url);
+    }
+  },[selectedId,liveShown]);
 
   useEffect(() => {
     if (judgeMode && selectedId && !judgeT0.current[selectedId]) judgeT0.current[selectedId] = Date.now();
@@ -219,7 +251,9 @@ export default function Workspace() {
       });
       const targetId = verdict.scenario_id ?? selectedId ?? scenarios?.[0]?.id;
       if (targetId) {
+        setLiveId(null);
         setSelectedId(targetId);
+        setInboxOpen(false);
         patch(targetId, { verdict, error: undefined });
       }
       const firstCited = verdict.claims.find((c) => c.verified)?.evidence_ids[0] ?? verdict.evidence[0]?.id ?? null;
@@ -302,18 +336,17 @@ export default function Workspace() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="wordmark">
-          Kaval <span className="gloss">incident investigator</span>
-        </div>
+        <Brand />
+        <span className="k-section hide-sm">Workspace</span>
         <p className="status-line">
           {health && !health.gemini_configured && <IconWarn />}
-          <span className="hide-sm">{live.data?.live ? "Live cluster and replays · " : "Replay of recorded incidents · "}</span>
+          <span className="hide-sm">{live.data?.live ? "Live cluster · " : "Replay · "}</span>
           {health?.gemini_configured && <span className="live-dot" aria-hidden="true" />}
           <span>{aiText}</span>
           <span className="hide-sm"> · Changes {live.data?.live || health?.apply_mode === "live" ? "need approval" : "simulated"}</span>
         </p>
-        <details className="menu">
-          <summary className="btn btn-quiet">Demo{switchesOn ? ` (${switchesOn} on)` : ""}</summary>
+        <details className="menu" ref={demoMenu}>
+          <summary className="btn btn-quiet"><SlidersHorizontal size={16}/>Demo{switchesOn ? ` (${switchesOn})` : ""}</summary>
           <div className="menu-pop">
             <p className="t-label">Audience</p>
             <label className="switch">
@@ -347,13 +380,17 @@ export default function Workspace() {
             setPanelOpen(true);
           }}
         >
-          Audit log
+          <History size={16}/><span className="hide-sm" aria-hidden="true">Audit log</span><span className="sr-only">Audit log</span>
         </button>
+        {live.data?.me ? <Account person={live.data.me}/> : <Link className="btn k-login" href="/login">Sign in</Link>}
       </header>
 
       <div className={`frame${panelOpen ? " with-panel" : ""}`}>
         {/* ---- incident list */}
-        <nav className="pane pane-left" aria-label="Incidents">
+        <button className="btn k-inbox-toggle" aria-expanded={inboxOpen} aria-controls="incident-list" onClick={()=>setInboxOpen(!inboxOpen)}>
+          Incidents <span className="mono">{liveShown ?? selectedId}</span><ChevronDown size={16}/>
+        </button>
+        <nav className="pane pane-left" id="incident-list" data-open={inboxOpen} aria-label="Incidents">
           <div className="inbox-head">
             <h2 className="t-label">Incidents</h2>
             <span className="t-label">Alerts</span>
@@ -386,7 +423,7 @@ export default function Workspace() {
               </button>
             </div>
           </details>
-          <LiveInbox data={live.data} selected={liveShown} onSelect={pickLive} refresh={live.refresh} />
+          <LiveInbox data={live.data} selected={liveShown} onSelect={id=>{setInboxOpen(false);pickLive(id);}} />
           {listError && <p className="empty">Couldn&rsquo;t load incidents ({listError}). Check that the server is running, then reload.</p>}
           {!scenarios && !listError && (
             <div style={{ display: "grid", gap: 12, padding: 16 }} aria-label="Loading incidents">
@@ -415,6 +452,9 @@ export default function Workspace() {
                           onClick={() => {
                             setLiveId(null);
                             setSelectedId(s.id);
+                            setPanelOpen(false);
+                            setInboxOpen(false);
+                            if (window.innerWidth < 800) window.scrollTo(0,0);
                           }}
                           title={s.title}
                         >
@@ -440,7 +480,7 @@ export default function Workspace() {
         </nav>
 
         {/* ---- the incident sheet */}
-        <main className="pane pane-main">
+        <main className="pane pane-main" ref={sheet}>
           {liveShown && live.data ? (
             <LiveSheet key={liveShown} id={liveShown} data={live.data} refresh={live.refresh} />
           ) : !scenario ? (
@@ -466,9 +506,9 @@ export default function Workspace() {
                 </div>
                 <div className="case-actions">
                   <button className={`btn btn-lg${v ? "" : " btn-primary"}`} onClick={run} disabled={loadingId !== null}>
-                    {loading ? `Investigating… ${elapsed}s` : v ? "Run again" : `Investigate ${scenario.id}`}
+                    <ScanSearch size={18}/> {loading ? `Investigating… ${elapsed}s` : v ? "Run again" : `Investigate ${scenario.id}`}
                   </button>
-                  <span className="muted t-small">Read-only. Nothing changes unless you approve it.</span>
+                  <span className="muted t-small">Read-only investigation</span>
                 </div>
               </header>
 
@@ -635,7 +675,7 @@ export default function Workspace() {
                 </>
               )}
 
-              {scenario.lanes && !(judgeMode && !v) && <Lanes data={scenario.lanes} answer={v && !loading ? v.top?.service : null} />}
+              {!(judgeMode && !v) && <ServiceMap key={scenario.id} id={scenario.id} lanes={scenario.lanes} verdict={v} onEvidence={openEvidence}/>}
 
               {!v && !loading && (
                 <details className="how-wrap">

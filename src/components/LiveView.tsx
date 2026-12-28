@@ -9,6 +9,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Incident, IncidentState } from "@/lib/live/incidents";
 import { evidenceLink } from "@/lib/live/links";
 import type { Verdict } from "@/lib/types";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+
+const ServiceMap = dynamic(() => import("./ServiceMap"));
 
 export interface Person {
   name: string;
@@ -74,48 +78,8 @@ export function useLive(): { data: LiveData | null; refresh: () => void } {
   return { data, refresh };
 }
 
-function SignIn({ onDone }: { onDone: () => void }) {
-  const [code, setCode] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  return (
-    <form
-      className="live-signin"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        setErr(null);
-        try {
-          await call("/api/auth/login", { code });
-          setCode("");
-          onDone();
-        } catch (x) {
-          setErr((x as Error).message);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <label htmlFor="live-code" className="t-small">
-        Sign in with your access code to see live incidents
-      </label>
-      <div className="live-signin-row">
-        <input id="live-code" type="password" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} maxLength={100} />
-        <button className="btn btn-primary" disabled={!code.trim() || busy} aria-busy={busy}>
-          Sign in
-        </button>
-      </div>
-      {err && (
-        <p className="t-small live-err" role="alert">
-          {err}
-        </p>
-      )}
-    </form>
-  );
-}
-
 /** The Live group at the top of the incident list. Renders nothing when live mode is off. */
-export function LiveInbox({ data, selected, onSelect, refresh }: { data: LiveData | null; selected: string | null; onSelect: (id: string) => void; refresh: () => void }) {
+export function LiveInbox({ data, selected, onSelect }: { data: LiveData | null; selected: string | null; onSelect: (id: string) => void }) {
   if (!data?.live) return null;
   const list = data.incidents;
   return (
@@ -124,21 +88,9 @@ export function LiveInbox({ data, selected, onSelect, refresh }: { data: LiveDat
         <span className="live-dot" aria-hidden="true" /> Live · {data.me ? list.length : "sign in"}
       </h3>
       {!data.me ? (
-        <SignIn onDone={refresh} />
+        <Link href="/login" className="btn btn-quiet">Sign in to see live incidents</Link>
       ) : (
         <>
-          <p className="t-small live-me">
-            {data.me.name} ({data.me.role === "approver" ? "can approve" : "view only"}) ·{" "}
-            <button
-              className="linklike"
-              onClick={async () => {
-                await call("/api/auth/logout", {});
-                refresh();
-              }}
-            >
-              Sign out
-            </button>
-          </p>
           {data.problem && (
             <p className="t-small live-err" role="alert">
               {data.problem}
@@ -442,6 +394,7 @@ export function LiveSheet({ id, data, refresh }: { id: string; data: LiveData; r
       )}
 
       <ErrorChart inc={inc} />
+      {invId && <ServiceMap key={id} source="live" id={id} verdict={verdict}/>}
 
       {shown.length > 0 && (
         <section className="live-block" aria-labelledby="live-ev">
