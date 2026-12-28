@@ -193,6 +193,11 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
               <ExternalLink size={16} /> Open Atlas
             </a>
           )}
+          {!split && (
+            <a className="btn btn-quiet" href={atlasUrl.replace(/\/atlas$/, "/atlas/releases")} target="_blank" rel="noreferrer">
+              <GitCommitHorizontal size={16} /> Atlas releases
+            </a>
+          )}
           <button className="btn btn-quiet" onClick={() => setConnect(true)}>
             <Plug size={16} /> Integration
           </button>
@@ -268,7 +273,7 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
           {!tick ? (
             <p className="muted">Connecting to Atlas…</p>
           ) : !inc ? (
-            <Idle tick={tick} healthy={healthy} baselineReady={baselineReady} approver={approver} busy={busy} onShip={() => run("ship", { action: "ship_bad" })} />
+            <Idle tick={tick} healthy={healthy} baselineReady={baselineReady} approver={approver} busy={busy} onShip={() => run("ship", { action: "ship_bad" })} remote={!split} releasesUrl={split ? null : atlasUrl.replace(/\/atlas$/, "/atlas/releases")} />
           ) : inc.status === "resolved" && !showCase ? (
             <Resolved
               inc={inc}
@@ -398,7 +403,7 @@ function Checks({ checks }: { checks: Tick["checks"] }) {
   );
 }
 
-function Idle({ tick, healthy, baselineReady, approver, busy, onShip }: { tick: Tick; healthy: boolean; baselineReady: boolean; approver: boolean; busy: string | null; onShip: () => void }) {
+function Idle({ tick, healthy, baselineReady, approver, busy, onShip, remote, releasesUrl }: { tick: Tick; healthy: boolean; baselineReady: boolean; approver: boolean; busy: string | null; onShip: () => void; remote: boolean; releasesUrl: string | null }) {
   return (
     <>
       <section className="oc-card">
@@ -428,6 +433,19 @@ function Idle({ tick, healthy, baselineReady, approver, busy, onShip }: { tick: 
           </div>
         </dl>
       </section>
+      {remote ? (
+      <section className="oc-card">
+        <h2 className="t-title">Watching Atlas</h2>
+        <p className="muted t-small">
+          Kaval doesn&rsquo;t deploy anything. Atlas&rsquo;s team ships releases from their own page; Kaval notices when checkout starts failing.{" "}
+          {releasesUrl && (
+            <a href={releasesUrl} target="_blank" rel="noreferrer">
+              Atlas releases page
+            </a>
+          )}
+        </p>
+      </section>
+      ) : (
       <section className="oc-card">
         <h2 className="t-title">Deploy to Atlas</h2>
         <p className="muted t-small">
@@ -438,6 +456,7 @@ function Idle({ tick, healthy, baselineReady, approver, busy, onShip }: { tick: 
         </button>
         {!approver && <p className="muted t-small">Viewers can watch but not deploy.</p>}
       </section>
+      )}
     </>
   );
 }
