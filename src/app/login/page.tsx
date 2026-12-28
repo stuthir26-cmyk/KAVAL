@@ -7,14 +7,16 @@ import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import Brand from "@/components/Brand";
 import StackArt from "@/components/StackArt";
 import LoginForm from "@/components/LoginForm";
-import { accessCodes, personFromValue } from "@/lib/live/auth";
+import PasswordForm from "@/components/PasswordForm";
+import { accessCodes, personFromValue, users } from "@/lib/live/auth";
 
 export const metadata = { title: "Sign in · Kaval" };
 
 async function Access() {
   await connection();
   const jar = await cookies();
-  if (personFromValue(jar.get("kaval_session")?.value)) redirect("/workspace");
+  if (personFromValue(jar.get("kaval_session")?.value)) redirect(users().length ? "/oncall" : "/workspace");
+  if (users().length) return <PasswordForm />;
   return <LoginForm configured={accessCodes().length > 0} />;
 }
 

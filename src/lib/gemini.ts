@@ -50,14 +50,18 @@ export interface CallOptions {
   /** Demo switch: force a failure to show the fallback path. */
   simulate?: "429" | "timeout";
   model?: string;
+  /** Per-call limits for a fast path (defaults: GEMINI_TIMEOUT_MS or 30 s, 3 retries). */
+  timeoutMs?: number;
+  maxRetries?: number;
 }
 
 /** One generateContent call with timeout, retries with backoff, and usage accounting. */
 export async function generate(contents: Content[] | string, config: GenerateContentConfig, o: CallOptions): Promise<GenerateContentResponse> {
   const model = o.model ?? getDefaultModel();
-  const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS ?? 30000);
+  const timeoutMs = o.timeoutMs ?? Number(process.env.GEMINI_TIMEOUT_MS ?? 30000);
+  const maxRetries = o.maxRetries ?? MAX_RETRIES;
   let lastErr: unknown;
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (attempt > 0) {
       o.usage.retries++;
       await sleep(Math.min(8000, 1000 * 2 ** (attempt - 1)) + Math.random() * 300);
