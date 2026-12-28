@@ -1,0 +1,568 @@
+# The website customers open.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storefront
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: storefront
+  template:
+    metadata:
+      labels:
+        app: storefront
+    spec:
+      containers:
+        - name: storefront
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: storefront }
+            - { name: PRICING_URL, value: "http://pricing:8080" }
+            - { name: QUOTE_URL, value: "http://quote:8080" }
+            - { name: CHECKOUT_URL, value: "http://checkout:8080/checkout" }
+            - { name: CLAIMS_URL, value: "http://claims:8080/v1/claims" }
+            - { name: POLICY_URL, value: "http://policy:8080" }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storefront
+  namespace: atlas
+spec:
+  selector:
+    app: storefront
+  ports:
+    - port: 8080
+---
+# Creates and stores quotes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quote
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: quote
+  template:
+    metadata:
+      labels:
+        app: quote
+    spec:
+      containers:
+        - name: quote
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: quote }
+            - { name: PRICING_URL, value: "http://pricing:8080" }
+            - { name: DB_HOST, value: database }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: db-password }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quote
+  namespace: atlas
+spec:
+  selector:
+    app: quote
+  ports:
+    - port: 8080
+---
+# Works out the price of a plan.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pricing
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pricing
+  template:
+    metadata:
+      labels:
+        app: pricing
+    spec:
+      containers:
+        - name: pricing
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: pricing }
+            - { name: RISK_URL, value: "http://risk:8080/v1/score" }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pricing
+  namespace: atlas
+spec:
+  selector:
+    app: pricing
+  ports:
+    - port: 8080
+---
+# Scores the trip.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: risk
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: risk
+  template:
+    metadata:
+      labels:
+        app: risk
+    spec:
+      containers:
+        - name: risk
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: risk }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: risk
+  namespace: atlas
+spec:
+  selector:
+    app: risk
+  ports:
+    - port: 8080
+---
+# Runs a purchase from start to finish. PAYMENT_URL is the setting we break.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      containers:
+        - name: checkout
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: checkout }
+            - { name: POLICY_URL, value: "http://policy:8080" }
+            - { name: CUSTOMER_URL, value: "http://customer:8080/v1/profile" }
+            - { name: QUOTE_URL, value: "http://quote:8080" }
+            - { name: PAYMENT_URL, value: "http://payment:8080/v1/authorize" }
+            - { name: NOTIFICATION_URL, value: "http://notification:8080/v1/send" }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout
+  namespace: atlas
+spec:
+  selector:
+    app: checkout
+  ports:
+    - port: 8080
+---
+# Holds the sample customer.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: customer
+  template:
+    metadata:
+      labels:
+        app: customer
+    spec:
+      containers:
+        - name: customer
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: customer }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: customer
+  namespace: atlas
+spec:
+  selector:
+    app: customer
+  ports:
+    - port: 8080
+---
+# Checks a payment looks normal.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fraud
+  template:
+    metadata:
+      labels:
+        app: fraud
+    spec:
+      containers:
+        - name: fraud
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: fraud }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud
+  namespace: atlas
+spec:
+  selector:
+    app: fraud
+  ports:
+    - port: 8080
+---
+# Issues and looks up policies.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policy
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: policy
+  template:
+    metadata:
+      labels:
+        app: policy
+    spec:
+      containers:
+        - name: policy
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: policy }
+            - { name: DOCUMENTS_URL, value: "http://documents:8080/v1/render" }
+            - { name: DB_HOST, value: database }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: db-password }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: policy
+  namespace: atlas
+spec:
+  selector:
+    app: policy
+  ports:
+    - port: 8080
+---
+# Writes the policy document.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: documents
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: documents
+  template:
+    metadata:
+      labels:
+        app: documents
+    spec:
+      containers:
+        - name: documents
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: documents }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: documents
+  namespace: atlas
+spec:
+  selector:
+    app: documents
+  ports:
+    - port: 8080
+---
+# Takes claims on a policy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claims
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: claims
+  template:
+    metadata:
+      labels:
+        app: claims
+    spec:
+      containers:
+        - name: claims
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: claims }
+            - { name: POLICY_URL, value: "http://policy:8080" }
+            - { name: NOTIFICATION_URL, value: "http://notification:8080/v1/send" }
+            - { name: DB_HOST, value: database }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: db-password }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: claims
+  namespace: atlas
+spec:
+  selector:
+    app: claims
+  ports:
+    - port: 8080
+---
+# Sends (pretend) messages.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification
+  template:
+    metadata:
+      labels:
+        app: notification
+    spec:
+      containers:
+        - name: notification
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: notification }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification
+  namespace: atlas
+spec:
+  selector:
+    app: notification
+  ports:
+    - port: 8080
+---
+# A pretend customer who buys every second. Nothing calls it, so it has no Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic
+  namespace: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic
+  template:
+    metadata:
+      labels:
+        app: traffic
+    spec:
+      containers:
+        - name: traffic
+          image: atlas:v3
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: traffic }
+            - { name: STOREFRONT_URL, value: "http://storefront:8080" }
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: atlas-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 128Mi
