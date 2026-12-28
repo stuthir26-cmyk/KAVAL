@@ -17,7 +17,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { generateJson, getDefaultModel, newUsage, type Usage } from "../gemini";
-import { fence, INJECTION_RULE, looksLikeInjection, promptSafe } from "../injection";
+import { looksLikeInstructions, PromptGuard } from "../prompt-guard";
 import { redact } from "../redact";
 import { appendAudit, loadDoc, saveDoc } from "../store";
 import type { Telemetry } from "../types";
@@ -153,8 +153,7 @@ Rules:
 - The file must stay a pure calculation: no imports, no process, no network, no loops that may not end.
 - Follow the release notes for what the feature should do. Do not remove the feature.
 - Also return one test file using node:test and node:assert/strict that imports from "./pricing.mjs". It must fail on the broken file and pass on yours, and check the exact expected price.
-- In "explanation" say in at most two plain sentences what was wrong and what you changed.
-${INJECTION_RULE}`;
+- In "explanation" say in at most two plain sentences what was wrong and what you changed.`;
 const SCHEMA = {
   type: "object",
   properties: { explanation: { type: "string" }, fixed_file: { type: "string" }, test_file: { type: "string" } },
@@ -182,11 +181,13 @@ async function write(f: CodeFix, tag: string, t: Telemetry) {
   const broken = readFileSync(brokenFile, "utf8");
   const notes = readFileSync(join(RELEASES(), tag, "notes.txt"), "utf8").trim();
   // Code cannot be escaped without changing it, so suspicious code is refused instead.
-  if (looksLikeInjection(broken) || /<\/?untrusted_data/i.test(broken)) throw new Error("The released code contains text that reads like instructions to an AI.");
+  if (broken.split("\n").some(looksLikeInstructions)) throw new Error("The released code contains text that reads like instructions to an AI.");
   const errors = [...new Set(t.logs.filter((l) => l.service === f.service && l.level === "ERROR").map((l) => l.msg.replace(/ \(REQ-[^)]*\)$/, "")))].slice(0, 5);
+  const guard = new PromptGuard();
+  const fence = (label: string, lines: string[]) => `${label}:\n${guard.wrap(lines.join("\n"))}`;
   const base = [
-    fence("release notes", [promptSafe(redact(notes || "none"))]),
-    fence("error log of the running release", errors.map((x) => promptSafe(redact(x)))),
+    fence("release notes", [guard.text(redact(notes || "none"), "the release notes")]),
+    fence("error log of the running release", errors.map((x) => guard.text(redact(x), "the error log"))),
     fence(`${f.file} as released`, [redact(broken)]),
     fence(`${f.file} before the release`, [readFileSync(join(ATLAS(), f.file), "utf8")]),
   ].join("\n\n");
@@ -194,7 +195,7 @@ async function write(f: CodeFix, tag: string, t: Telemetry) {
   let feedback = "";
   for (let n = 1; n <= ATTEMPTS; n++) {
     f.attempts = n;
-    const r = await generateJson<{ explanation: string; fixed_file: string; test_file: string }>({ system: SYSTEM, prompt: base + feedback, schema: SCHEMA, usage });
+    const r = await generateJson<{ explanation: string; fixed_file: string; test_file: string }>({ system: SYSTEM + guard.rule, prompt: base + feedback, schema: SCHEMA, usage });
     const source = String(r.fixed_file ?? "").trimEnd() + "\n";
     const test = String(r.test_file ?? "").trimEnd() + "\n";
     const refused = rejectCode(source, test);
@@ -218,7 +219,7 @@ async function write(f: CodeFix, tag: string, t: Telemetry) {
       problem = failed.map((c) => `${c.name}: NO\n${c.output.slice(-700)}`).join("\n\n");
     }
     await save(f, `Attempt ${n} was refused${refused ? `: ${refused}` : ` by ${f.checks.filter((c) => !c.ok).length} check(s)`}.`);
-    feedback = `\n\nYour previous answer was refused.\n${fence("your previous file", [source])}\n${fence("your previous test", [test])}\n${fence("why it was refused", [promptSafe(problem ?? "")])}\nCorrect it.`;
+    feedback = `\n\nYour previous answer was refused.\n${fence("your previous file", [source])}\n${fence("your previous test", [test])}\n${fence("why it was refused", (problem ?? "").split("\n").map((x) => guard.text(redact(x), "the test output")))}\nCorrect it.`;
   }
   f.state = "gave_up";
   f.error = `Gemini's patch did not pass the checks in ${ATTEMPTS} attempts.`;

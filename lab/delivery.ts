@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   check,
+  Failure,
   home,
   provider,
   secret,
@@ -98,12 +99,25 @@ export async function probe(service: Step, path: string, intent?: string) {
   await r.text();
   return r.status;
 }
-export async function publish(run: string, profile: Profile) {
+export async function publish(
+  run: string,
+  profile: Profile,
+  protectedRelease = false,
+) {
   const routes = { ...endpoints };
   if (profile !== "policy") routes.checkout = "/v2/authorize";
   if (profile !== "payment") routes.issuance = "/v2/issue";
-  await before(routes);
-  return commit(run, routes, false, "Update insurer provider endpoints");
+  if (protectedRelease)
+    await verify(routes).catch((e: Error) => {
+      throw new Failure("Release blocked · " + e.message);
+    });
+  else await before(routes);
+  return commit(
+    run,
+    routes,
+    protectedRelease,
+    "Update insurer provider endpoints",
+  );
 }
 export async function verify(routes: typeof endpoints) {
   await guarded(routes, probe);

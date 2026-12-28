@@ -161,16 +161,17 @@ async function action(req: Parameters<typeof read>[0]) {
       }
       case "publish": {
         check(
-          !site.failed && healthyCount(site) === 24,
+          site.protected || (!site.failed && healthyCount(site) === 24),
           "Wait for 24 healthy samples or start a new run.",
         );
         check(
           ["payment", "policy", "both"].includes(body.profile),
           "Select a release",
         );
+        const next = await publish(site.run, body.profile, site.protected);
         site.previous = site.active;
         site.samples = site.samples.slice(-24);
-        site.active = site.failed = await publish(site.run, body.profile);
+        site.active = site.failed = next;
         // A harmless storefront change follows the provider update.
         await new Promise((resolve) => setTimeout(resolve, 40));
         site.decoy = now();
@@ -214,6 +215,7 @@ async function action(req: Parameters<typeof read>[0]) {
             site.attempts.some(
               (a) =>
                 a.policy &&
+                a.quote === site.attempts.find((x) => !x.policy)?.quote &&
                 a.version === site.active.version &&
                 a.at >= site.active.at,
             ),

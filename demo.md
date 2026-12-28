@@ -1,3 +1,59 @@
+# Demo Kaval with Night Shift and Atlas Travel
+
+Night Shift is a separate ticketing service with its own inventory, reservation policy and release history. Kaval and the two sites run on one laptop. This rehearsal uses fictional bookings and local deployment. No live customer or payment account is connected.
+
+## Start the ticketing rehearsal
+
+Use Node.js 24, npm and Git. Use a fresh checkout to keep the Atlas branch intact.
+
+~~~sh
+git clone --single-branch --branch feature/phase-2-ticketing https://github.com/stuthir26-cmyk/KAVAL.git KAVAL-ticketing
+cd KAVAL-ticketing
+npm ci
+npm run build
+npm run phase2 -- --built
+~~~
+
+Open [Kaval ticketing](http://127.0.0.1:3280/recovery/tickets). Before sharing your screen, sign in with the **last field** of the Operator line in `.kaval/phase2/access.txt`. Observer access is read only. Keep the access file private.
+
+Choose **Open box office** once to launch [Night Shift](http://127.0.0.1:4283) in a separate tab. Use Kaval for monitoring and repairs, and Night Shift for all customer actions. **Keep the original Night Shift tab open through the retry.** Opening another tab starts a different shopper session.
+
+If your original lab is already running, start the new build in PowerShell with the lines below. Use [Kaval on 3290](http://127.0.0.1:3290/recovery/tickets), [Night Shift on 4293](http://127.0.0.1:4293) and [Atlas on 4290](http://127.0.0.1:4290).
+
+~~~powershell
+$env:KAVAL_APP_PORT = "3290"
+$env:KAVAL_LAB_PORT = "4290"
+npm run phase2 -- --built
+~~~
+
+## The 90-second run
+
+1. **Kaval** — Choose **Connect Night Shift** to monitor the preconfigured service. For a fresh run, archive any completed rehearsal with **New rehearsal** first. Optionally confirm a different seat in Night Shift and choose **Book another seat** to show a healthy checkout.
+2. **Kaval** — Choose **Publish test release** with 3 seconds. This runs the historical validator only for a new local rehearsal.
+3. **Night Shift** — Select **B12**, then **Hold B12**. Wait until the countdown reaches zero and click **Confirm booking**. Note the booking reference on the expired hold.
+4. **Kaval** — Match the failed booking reference and compare the replay of the same delay against the 3-second and 300-second releases. Choose **Test denied write** and check Activity. Choose **Grant one restore**, then **Approve & restore**. Only new holds change to 300 seconds. The entrance label stays unchanged.
+5. **Kaval** — Choose **Verify with test booking**. The test uses separate inventory. Show that the service is verified while the customer is still pending.
+6. **Original Night Shift tab** — Choose **Retry B12**, then **Confirm booking**. Match the original booking ID and the new ticket number with **Customer recovery** in Kaval.
+7. **Kaval** — Choose **Prepare correction**. Inspect both edits and the red and green checks. **Approve local release** runs the checks again. Choose **Publish release** with 13 seconds. Read the rejection and compare the unchanged active version with the Night Shift footer.
+
+## The longer run
+
+- Let a judge choose a different short duration. Use a second, different unsafe integer from 1 through 29 for regression testing. The UI checks the previous release and elapsed time. A slow customer on an otherwise healthy release should receive no proposed repair.
+- For contention, use a second independent browser after the first hold expires. Buy B12 after the restore. The original customer must choose an available seat such as B11. Confirm **Rebooked** in Kaval. A repeat confirmation returns the original ticket.
+- Show the approval log, independent verification and exact source changes. Try 30 seconds through the normal publisher after the protected release. A fresh booking should succeed. Export the audit with the download icon. Follow the Atlas link to show separate incident histories.
+- Explain the boundary. Kaval supports two configured local services and specific repairs. The service owns seat assignments. Gemini can propose the restored duration and an approved validator condition. Tests and policy are independent. If no key is set, the model is unavailable or its output is invalid, the review labels the local rule. The app never executes arbitrary model code.
+- If the local checks fail, stop and inspect the evidence. A failed source review leaves the runtime restoration intact. Use **New rehearsal** to archive the run and clear test inventory. Never reset an active judging run by accident.
+
+## Reproduce the source review
+
+Run `npm run test:ticketing` for the independent ticketing suite, `npm run test:phase2` for Atlas, then `npm test`, `npm run lint` and `npm run build`. Close any server using the same build directory before rebuilding.
+
+Run `npm run review:ticketing` after preparing a verified correction. This exports a Markdown packet under `.kaval/phase2/ticket-reviews/` with the tested diff, timings and verdicts. It never creates branches, pushes or changes GitHub.
+
+The correction from [review #5](https://github.com/stuthir26-cmyk/KAVAL/pull/5) lives on `feature/phase-2-ticketing` alongside the complete app. The default configuration is 300 seconds. Normal publishing rejects holds below 30 seconds. The local rehearsal alone can load the historical policy on a fresh baseline. The GitHub link describes the recorded three-second example. A new rehearsal has its own local proof.
+
+[Team handoff and API](docs/TICKETING-TEAM.md) · [Independent checks](eval/ticketing/README.md)
+
 # Demo Kaval with Atlas Travel
 
 **Give the judge the Atlas tab. Keep the Kaval tab for the engineer.** Start with a working checkout, break it with a local release, and let the judge retry the same quote after approval. In the longer demo, prove that the original failure cannot be released again.
@@ -9,8 +65,8 @@
 Use Node.js 24, npm and Git. To set up a separate copy from GitHub for the first time, run the following from a folder where you want a new checkout.
 
 ```sh
-git clone --single-branch --branch feature/phase-2-checkout-recovery https://github.com/stuthir26-cmyk/KAVAL.git KAVAL-phase2
-cd KAVAL-phase2
+git clone --single-branch --branch feature/phase-2-ticketing https://github.com/stuthir26-cmyk/KAVAL.git KAVAL-ticketing
+cd KAVAL-ticketing
 npm ci
 npm run build
 ```

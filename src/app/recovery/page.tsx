@@ -12,9 +12,7 @@ import {
   GitCompareArrows,
   RotateCcw,
   ShieldCheck,
-  ArrowLeft,
   LogOut,
-  LockKeyhole,
   History,
   ArrowRight,
   TriangleAlert,
@@ -24,6 +22,7 @@ import {
 } from "lucide-react";
 import type { LabView } from "../../../lab/monitor";
 import type { Person } from "@/lib/live/auth";
+import { Login } from "./Login";
 import Brand from "@/components/Brand";
 import { Explorer } from "@/components/ServiceMap";
 import "./lab.css";
@@ -63,65 +62,6 @@ async function api(op: string, site?: Site, input?: unknown, run?: string) {
   if (r.status === 401) throw Error("Sign in");
   if (!r.ok) throw Error(data.error || "Request failed");
   return data;
-}
-function Login({ error }: { error: string }) {
-  const [msg, set] = useState("");
-  return (
-    <div className="rl-login">
-      <Brand />
-      <section className="rl-card">
-        <div className="rl-kicker">
-          <LockKeyhole size={15} />
-          Local workspace
-        </div>
-        <h1>Recovery lab</h1>
-        <p>Sign in to monitor Atlas Travel and review a checkout repair.</p>
-        {error !== "Sign in" ? (
-          <p role="alert">{error || "Connecting…"}</p>
-        ) : (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const code = new FormData(e.currentTarget).get("code");
-              try {
-                const r = await fetch("/api/auth/login", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ code }),
-                });
-                if (r.ok) location.reload();
-                else set((await r.json()).error);
-              } catch {
-                set("Couldn’t reach Kaval.");
-              }
-            }}
-          >
-            <label>
-              Team access code
-              <input
-                name="code"
-                type="password"
-                autoComplete="current-password"
-                placeholder="Enter local code"
-                required
-              />
-            </label>
-            {msg && <p role="alert">{msg}</p>}
-            <button className="rl-btn primary">
-              Enter workspace <ArrowRight size={16} />
-            </button>
-            <small>
-              Use the last field of an entry in{" "}
-              <code>.kaval/phase2/access.txt</code> on this computer.
-            </small>
-          </form>
-        )}
-      </section>
-      <Link href="/workspace">
-        <ArrowLeft size={15} /> Replay workspace
-      </Link>
-    </div>
-  );
 }
 function Panel({
   title,
@@ -657,6 +597,7 @@ function Evaluation({
               {rows.length} correct ·{" "}
               {rows.filter((r) => r.wrong?.length).length} wrong first moves ·{" "}
               {rows.length - hits.length} misses ·{" "}
+              {rows.filter((r) => r.guess === "Timeout").length} timeouts ·{" "}
               {hits.length
                 ? (
                     hits.reduce((sum, r) => sum + r.ms, 0) /
@@ -1261,6 +1202,9 @@ export default function Recovery() {
                 <RotateCcw size={17} />
               </button>
             )}
+            <Link className="rl-btn" href="/recovery/tickets">
+              Night Shift <ArrowRight size={16} />
+            </Link>
             <a
               className="rl-btn"
               target="_blank"

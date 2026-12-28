@@ -2,7 +2,10 @@ import { personFromRequest } from "@/lib/live/auth";
 
 // Loopback only. The browser never sees the private service credential.
 export async function POST(req: Request) {
-  const token = process.env.KAVAL_LAB_TOKEN;
+  const night = new URL(req.url).searchParams.get("app") === "night";
+  const token = night
+    ? process.env.KAVAL_TICKET_TOKEN
+    : process.env.KAVAL_LAB_TOKEN;
   if (!token || process.env.VERCEL)
     return Response.json(
       {
@@ -27,7 +30,7 @@ export async function POST(req: Request) {
   try {
     const r = await fetch(
       "http://127.0.0.1:" +
-        (Number(process.env.KAVAL_LAB_PORT || 4280) + 2) +
+        (Number(process.env.KAVAL_LAB_PORT || 4280) + (night ? 4 : 2)) +
         "/",
       {
         method: "POST",
