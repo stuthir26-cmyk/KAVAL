@@ -3,8 +3,9 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import Brand from "@/components/Brand";
+import StackArt from "@/components/StackArt";
 import LoginForm from "@/components/LoginForm";
 import { accessCodes, personFromValue } from "@/lib/live/auth";
 
@@ -27,7 +28,13 @@ export default function LoginPage() {
           Back to home
         </Link>
       </header>
-      <div className="k-auth-body">
+      <div className="k-auth-body k-wrap">
+        <div className="k-auth-scene">
+          <StackArt />
+          <Link href="/workspace?incident=S04">
+            Replay the checkout incident <ArrowUpRight size={15} />
+          </Link>
+        </div>
         <Suspense fallback={<div className="k-login-card">Checking your session…</div>}>
           <Access />
         </Suspense>

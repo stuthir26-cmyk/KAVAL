@@ -6,14 +6,16 @@ import EvidencePanel from "./EvidencePanel";
 import { LiveSheet, useLive } from "./LiveView";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { History, SlidersHorizontal, ScanSearch } from "lucide-react";
+import { History, SlidersHorizontal, ScanSearch, Activity, Bell, Boxes, Clock3, ShieldCheck, LoaderCircle } from "lucide-react";
 import IncidentInbox, { useIncidentInbox } from "./IncidentInbox";
 import Brand from "./Brand";
 import Account from "./Account";
+import ShareReplay from "./ShareReplay";
+import { readReplayPosition, type ReplayPosition } from "@/lib/replay-link";
 import type { Lanes as LanesData } from "@/lib/lanes";
 import { IconFail, IconPass, IconUnknown, IconWarn } from "./Icons";
 
-const ServiceMap = dynamic(() => import("./ServiceMap"));
+const ServiceMap = dynamic(() => import("./ServiceMap"), {loading: () => <div className="skeleton map-skeleton" role="status" aria-label="Loading service map"/>});
 
 export interface ScenarioSummary {
   id: string;
@@ -80,13 +82,16 @@ export default function Workspace() {
   const [listError, setListError] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState(false);
+  const [startAt, setStartAt] = useState<ReplayPosition | null>(null);
+  const replayPositionRef = useRef<ReplayPosition | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cases, setCases] = useState<Record<string, CaseState>>({});
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [simulate429, setSimulate429] = useState(false);
   const [dropTraces, setDropTraces] = useState(false);
-  const [alertText, setAlertText] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const alertText = selectedId ? drafts[selectedId] ?? "" : "";
   const [matchAlertText, setMatchAlertText] = useState("");
   const [matchError, setMatchError] = useState<string | null>(null);
   const [evidenceId, setEvidenceId] = useState<string | null>(null);
@@ -128,7 +133,9 @@ export default function Workspace() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Server returned ${r.status}`))))
       .then((list: ScenarioSummary[]) => {
         setScenarios(list);
-        const id = new URLSearchParams(window.location.search).get("incident");
+        const query = new URLSearchParams(window.location.search);
+        setStartAt(readReplayPosition(query));
+        const id = query.get("incident");
         setSelectedId(cur => cur ?? list.find(s => s.id === id)?.id ?? list[0]?.id ?? null);
       })
       .catch((e) => setListError(e.message));
@@ -189,7 +196,10 @@ export default function Workspace() {
     sheet.current?.scrollTo(0,0);
     if (selectedId && !liveShown) {
       const url = new URL(window.location.href);
-      url.searchParams.set("incident",selectedId);
+      if (url.searchParams.get("incident") !== selectedId) {
+        for (const param of ["sample","service","view"]) url.searchParams.delete(param);
+        url.searchParams.set("incident",selectedId);
+      }
       window.history.replaceState(null,"",url);
     }
   },[selectedId,liveShown]);
@@ -333,7 +343,7 @@ export default function Workspace() {
     judgeGuess.current[selectedId] = service;
     patch(selectedId, { judge: { guess: service, seconds: Math.max(1, Math.round((Date.now() - t0) / 1000)) } });
   };
-  const aiText = health === null ? (healthError ? "AI status unknown" : "Checking AI") : health.gemini_configured ? `Gemini ${health.model}` : "AI off, rule-based only";
+  const aiText = health === null ? (healthError ? "AI status unknown" : "Checking AI") : health.gemini_configured ? `Gemini ${health.model}` : "Rule-based mode";
 
   return (
     <div className="app">
@@ -383,9 +393,19 @@ export default function Workspace() {
             setPanelOpen(true);
           }}
         >
-          <History size={16}/><span className="hide-sm" aria-hidden="true">Audit log</span><span className="sr-only">Audit log</span>
+          <History size={16} />
+          <span className="hide-sm" aria-hidden="true">
+            Audit log
+          </span>
+          <span className="sr-only">Audit log</span>
         </button>
-        {live.data?.me ? <Account person={live.data.me}/> : <Link className="btn k-login" href="/login">Sign in</Link>}
+        {live.data?.me ? (
+          <Account person={live.data.me} />
+        ) : (
+          <Link className="btn k-login" href="/login">
+            Sign in
+          </Link>
+        )}
       </header>
 
       <div className={`frame${panelOpen ? " with-panel" : ""}`} data-collapsed={inbox.collapsed}>
@@ -437,57 +457,102 @@ export default function Workspace() {
           {liveShown && live.data ? (
             <LiveSheet key={liveShown} id={liveShown} data={live.data} refresh={live.refresh} />
           ) : !scenario ? (
-            <p className="empty">{scenarios ? "Pick an incident on the left." : ""}</p>
+            scenarios || listError ? (
+              <p className="empty">Select an incident to get started.</p>
+            ) : (
+              <div className="case-loading" role="status" aria-label="Loading workspace">
+                <div className="skeleton" />
+                <div className="skeleton" />
+                <div className="skeleton map-skeleton" />
+              </div>
+            )
           ) : (
             <div className="case">
               <header className="case-head">
                 <div className="case-title">
-                  <span className="t-label">
-                    Incident {scenario.id} · {scenario.window_start.slice(0, 10)} · {scenario.dataset === "recorded" ? "Recorded" : "Synthetic"}
-                  </span>
+                  <div className="case-meta">
+                    <span className="case-id mono">{scenario.id}</span>
+                    <span>{scenario.dataset === "recorded" ? "Recorded" : "Synthetic"} replay</span>
+                    <span>·</span>
+                    <time dateTime={scenario.window_start}>{scenario.window_start.slice(0, 10)}</time>
+                    <ShareReplay key={scenario.id} id={scenario.id} positionRef={replayPositionRef} />
+                  </div>
                   <h1 className="t-display">{scenario.title}</h1>
-                  <p className="muted measure">
+                  <div className="case-counts">
+                    <span>
+                      <Bell />
+                      {scenario.alerts} {scenario.alerts === 1 ? "alert" : "alerts"}
+                    </span>
+                    <span>
+                      <Boxes />
+                      {scenario.services_alerting} {scenario.services_alerting === 1 ? "service" : "services"}
+                      <span className="count-label">alerting</span>
+                    </span>
                     {scenario.first_alert && (
-                      <>
-                        Paged by <span className="mono">{scenario.first_alert.name}</span> on <span className="mono">{scenario.first_alert.service}</span> at{" "}
-                        {scenario.first_alert.ts.slice(11, 19)} UTC.{" "}
-                      </>
+                      <span>
+                        <Clock3 />
+                        {scenario.first_alert.ts.slice(11, 19)} UTC
+                      </span>
                     )}
-                    {scenario.alerts} alerts from {scenario.services_alerting} services.{" "}
-                    {scenario.missing.length ? `Missing data: ${scenario.missing.map((m) => m.source).join(", ")}.` : "No known missing data."}
-                  </p>
+                  </div>
                 </div>
                 <div className="case-actions">
                   <button className={`btn btn-lg${v ? "" : " btn-primary"}`} onClick={run} disabled={loadingId !== null}>
-                    <ScanSearch size={18}/> {loading ? `Investigating… ${elapsed}s` : v ? "Run again" : `Investigate ${scenario.id}`}
+                    {loading ? <LoaderCircle size={18} className="case-spinner" /> : <ScanSearch size={18} />}{" "}
+                    {loading ? `Investigating… ${elapsed}s` : v ? "Run again" : `Investigate ${scenario.id}`}
                   </button>
-                  <span className="muted t-small">Read-only investigation</span>
+                  <span className="muted t-small">
+                    <ShieldCheck size={14} /> Read-only<span className="count-label">investigation</span>
+                  </span>
                 </div>
               </header>
 
               {judgeMode && !v && !loading && scenario.lanes && (
-                <JudgePick services={[...scenario.lanes.lanes.map((l) => l.service), ...scenario.lanes.quiet]} picked={cs.judge?.guess} onPick={pickGuess} scenarioId={scenario.id} />
+                <JudgePick
+                  services={[...scenario.lanes.lanes.map((l) => l.service), ...scenario.lanes.quiet]}
+                  picked={cs.judge?.guess}
+                  onPick={pickGuess}
+                  scenarioId={scenario.id}
+                />
               )}
 
-              {!v && !loading && (
-                <details className="paste">
-                  <summary>Add the alert text you were paged with (optional)</summary>
-                  <div className="field">
-                    <label htmlFor="alert-text" className="sr-only">
-                      Alert text
-                    </label>
-                    <textarea
-                      id="alert-text"
-                      rows={3}
-                      maxLength={400}
-                      value={alertText}
-                      onChange={(e) => setAlertText(e.target.value)}
-                      placeholder="e.g. [FIRING] HighErrorRate frontend 5xx > 5% for 2m"
-                    />
-                    <span className="muted t-small">Gemini reads it as the page that started this. Secrets are removed first.</span>
-                  </div>
-                </details>
-              )}
+              <div className="case-page">
+                {scenario.first_alert && (
+                  <span className="page-signal">
+                    <Activity size={16} />
+                    <span>First alert</span>
+                    <span>
+                      <span className="mono">{scenario.first_alert.name}</span> on{" "}
+                      <span className="mono">{scenario.first_alert.service}</span>
+                    </span>
+                  </span>
+                )}
+                {scenario.missing.length > 0 && (
+                  <span className="case-missing">Missing {scenario.missing.map((m) => m.source).join(", ")}</span>
+                )}
+                {!v && !loading && (
+                  <details className="paste" key={scenario.id}>
+                    <summary>{alertText.trim() ? "Edit alert text" : "Add alert text"}</summary>
+                    <div className="field">
+                      <label htmlFor="alert-text" className="sr-only">
+                        Alert text
+                      </label>
+                      <textarea
+                        id="alert-text"
+                        rows={3}
+                        maxLength={400}
+                        value={alertText}
+                        onChange={(e) => {
+                          const text = e.target.value;
+                          setDrafts((prev) => ({ ...prev, [scenario.id]: text }));
+                        }}
+                        placeholder="e.g. [FIRING] HighErrorRate frontend 5xx > 5% for 2m"
+                      />
+                      <span className="muted t-small">Gemini reads it as the page that started this. Secrets are removed first.</span>
+                    </div>
+                  </details>
+                )}
+              </div>
 
               {cs.error && !loading && (
                 <div className="banner danger" role="alert">
@@ -500,15 +565,22 @@ export default function Workspace() {
                 <section className="working" aria-live="polite" aria-busy="true">
                   <span className="t-label">Investigating, {elapsed}s</span>
                   <p className="t-small measure">
-                    Ranking who broke first, asking Gemini for causes it could be proved wrong on, running read-only tests, then checking every citation. Usually 5 to 20
-                    seconds{simulate429 ? "; the 429 switch adds about 7 seconds of retries" : ""}.
+                    Kaval is tracing the first signal, testing possible causes and checking the evidence.
+                    {simulate429 ? " Simulated rate limits add about 7 seconds." : " This usually takes 5 to 20 seconds."}
                   </p>
                 </section>
               )}
 
               {v && !loading && (
                 <>
-                  {cs.judge && <JudgeResult judge={cs.judge} kaval={v.top?.service ?? null} kavalSeconds={v.stats.elapsed_ms / 1000} truth={cs.truth?.service} />}
+                  {cs.judge && (
+                    <JudgeResult
+                      judge={cs.judge}
+                      kaval={v.top?.service ?? null}
+                      kavalSeconds={v.stats.elapsed_ms / 1000}
+                      truth={cs.truth?.service}
+                    />
+                  )}
                   {v.matched_reason && (
                     <div className="banner ok" role="status">
                       <IconPass />
@@ -521,7 +593,10 @@ export default function Workspace() {
                     <div className="banner" role="status">
                       <IconWarn />
                       <span>
-                        <b>AI unavailable, so this is the rule-based ranking.</b> {v.fallback_reason}
+                        <b>Rule-based ranking.</b>{" "}
+                        {v.fallback_reason?.includes("GEMINI_API_KEY")
+                          ? "Gemini isn’t configured on this server. Kaval used telemetry rules to rank the possible causes."
+                          : v.fallback_reason}
                         {v.stats.retries ? ` Retried ${v.stats.retries} times with backoff.` : ""}
                       </span>
                     </div>
@@ -541,14 +616,13 @@ export default function Workspace() {
                     <div className="verdict-top">
                       <div className="verdict-cause">
                         <span id="verdict-h" className="t-label">
-                          {v.top ? "Most likely cause, not yet confirmed" : "No cause survived testing"}
+                          {v.top ? "Likely cause · Unconfirmed" : "No cause survived testing"}
                         </span>
                         {v.top ? (
                           <>
                             <span className="svc">{v.top.service}</span>
-                            <span className="measure">
-                              <b>{CAUSE_LABEL[v.top.cause_type]}.</b> {v.top.summary}
-                            </span>
+                            <span className="verdict-kind">{CAUSE_LABEL[v.top.cause_type]}</span>
+                            {v.mode !== "fallback" && <span className="measure">{v.top.summary}</span>}
                           </>
                         ) : (
                           <span className="measure">Every hypothesis failed a test. Check the suspects and evidence below; the cause may be outside the services Kaval watches.</span>
@@ -563,7 +637,7 @@ export default function Workspace() {
                       </div>
                     </div>
 
-                    <h3 className="t-label">Why, with proof</h3>
+                    <h3 className="t-label">Supporting evidence</h3>
                     <ul className="claims" aria-label="Claims and their evidence">
                       {v.claims.map((c, i) => (
                         <li key={i} className={`claim${c.verified ? "" : " unverified"}`}>
@@ -628,7 +702,17 @@ export default function Workspace() {
                 </>
               )}
 
-              {!(judgeMode && !v) && <ServiceMap key={scenario.id} id={scenario.id} lanes={scenario.lanes} verdict={v} onEvidence={openEvidence}/>}
+              {!(judgeMode && !v) && (
+                <ServiceMap
+                  key={scenario.id}
+                  id={scenario.id}
+                  lanes={scenario.lanes}
+                  verdict={v}
+                  onEvidence={openEvidence}
+                  startAt={startAt}
+                  positionRef={replayPositionRef}
+                />
+              )}
 
               {!v && !loading && (
                 <details className="how-wrap">
@@ -800,13 +884,27 @@ export default function Workspace() {
 
                     <section className="stats" aria-label="Investigation cost and effort">
                       <Stat label="Alerts in" value={`${v.stats.alerts_in}`} sub={`grouped into ${v.stats.incidents_out} incident`} />
-                      <Stat label="Gemini read" value={`${v.stats.evidence_items} items`} sub={`of ${v.stats.raw_items.toLocaleString("en-US")} raw`} />
-                      <Stat label="Citations valid" value={v.claims.length ? `${Math.round(v.stats.citation_validity * 100)}%` : "n/a"} sub={`${v.claims.length} claims`} />
-                      <Stat label="Tokens" value={(v.stats.prompt_tokens + v.stats.output_tokens).toLocaleString("en-US")} sub={`${v.stats.gemini_calls} calls, ${v.stats.retries} retries`} />
+                      <Stat
+                        label="Gemini read"
+                        value={`${v.stats.evidence_items} items`}
+                        sub={`of ${v.stats.raw_items.toLocaleString("en-US")} raw`}
+                      />
+                      <Stat
+                        label="Citations valid"
+                        value={v.claims.length ? `${Math.round(v.stats.citation_validity * 100)}%` : "n/a"}
+                        sub={`${v.claims.length} claims`}
+                      />
+                      <Stat
+                        label="Tokens"
+                        value={(v.stats.prompt_tokens + v.stats.output_tokens).toLocaleString("en-US")}
+                        sub={`${v.stats.gemini_calls} calls, ${v.stats.retries} retries`}
+                      />
                       <Stat label="Est. cost" value={`$${v.stats.est_cost_usd.toFixed(4)}`} sub={v.model ?? "no AI"} />
                       <Stat label="Time" value={`${(v.stats.elapsed_ms / 1000).toFixed(1)}s`} sub="alert to verdict" />
                     </section>
-                    {v.mode === "gemini" && <p className="muted t-small">Gemini answers can vary between runs; the eval reports the spread.</p>}
+                    {v.mode === "gemini" && (
+                      <p className="muted t-small">Gemini answers can vary between runs; the eval reports the spread.</p>
+                    )}
                   </div>
                 </div>
               )}

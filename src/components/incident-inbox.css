@@ -55,8 +55,8 @@
   margin: 16px 16px 4px;
   padding-left: 12px;
   color: var(--ink-muted);
-  background: var(--bg);
-  border: 1px solid #50555a;
+  background: #16181c;
+  border: 1px solid #35373d;
   border-radius: 8px;
 }
 .inbox-search:focus-within {
@@ -69,7 +69,7 @@
   min-width: 0;
   height: 44px;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   background: transparent;
   color: var(--ink);
   border: none;
@@ -123,7 +123,7 @@
   padding-inline: 4px;
   gap: 8px;
   text-decoration: none;
-  font-size: 14px;
+  font-size: 13px;
 }
 .inbox-paste summary svg:last-child {
   margin-left: auto;
@@ -142,7 +142,8 @@
   cursor: pointer;
   background: none;
   border: 0;
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
+  font-size: 11px;
 }
 .inbox-group-button svg,
 .k-inbox-toggle svg,
@@ -175,14 +176,28 @@
 .inbox-results .inbox-item {
   align-items: baseline;
   column-gap: 8px;
-  padding: 10px 12px 10px 8px;
+  padding: 11px 10px;
+  border-radius: 8px;
 }
 .inbox-results .inbox-item .title {
   white-space: normal;
   overflow-wrap: anywhere;
   text-wrap: pretty;
+  font-weight: 480;
+  font-size: 13px;
+  color: #c9ccd5;
+  letter-spacing: -0.01em;
+}
+.inbox-results .inbox-item[aria-current="true"] .title,
+.inbox-results .inbox-item:hover .title {
+  color: var(--ink);
 }
 .inbox-results .inbox-item .count {
+  background: #ffffff08;
+  padding: 1px 5px;
+  line-height: 17px;
+  border-radius: 5px;
+  font-size: 11px;
   font-family: var(--font-mono);
 }
 .inbox-results .live-group .inbox-item {

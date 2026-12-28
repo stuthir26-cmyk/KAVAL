@@ -20,6 +20,13 @@ import {
   Pause,
   Play,
   Plus,
+  CreditCard,
+  PackageSearch,
+  Mail,
+  Receipt,
+  ShoppingCart,
+  Truck,
+  Coins,
   Radio,
   RotateCcw,
   SkipBack,
@@ -30,6 +37,7 @@ import {
 } from "lucide-react";
 import { focusServices, label, mapLayout } from "@/lib/map-layout";
 import type { Service, ServiceMapData } from "@/lib/service-map";
+import type { ReplayPosition } from "@/lib/replay-link";
 import type { Verdict } from "@/lib/types";
 import type { Lanes as LaneData } from "@/lib/lanes";
 import Lanes from "./Lanes";
@@ -39,6 +47,8 @@ interface Props {
   id: string;
   source?: "live" | "replay";
   replayRequest?: number;
+  startAt?: ReplayPosition | null;
+  positionRef?: React.RefObject<ReplayPosition | null>;
   lanes?: LaneData;
   verdict?: Verdict | null;
   onEvidence?: (id: string) => void;
@@ -206,6 +216,19 @@ function Inspector({
   );
 }
 
+function iconForService(id: string) {
+  if (/redis|valkey|database/.test(id)) return Database;
+  if (/frontend/.test(id)) return Monitor;
+  if (/checkout/.test(id)) return Receipt;
+  if (/cart/.test(id)) return ShoppingCart;
+  if (/catalog/.test(id)) return PackageSearch;
+  if (/currency/.test(id)) return Coins;
+  if (/payment/.test(id)) return CreditCard;
+  if (/shipping/.test(id)) return Truck;
+  if (/email/.test(id)) return Mail;
+  return Box;
+}
+
 function Diagram({
   data,
   all,
@@ -332,20 +355,17 @@ function Diagram({
                 const focused = edge.from === current || edge.to === current;
                 const type = incident ? "active" : focused ? "focused" : "neutral";
                 return (
-                  <path
-                    key={edge.from + ":" + edge.to}
-                    className={`sm-edge ${type}`}
-                    d={edge.d}
-                    markerEnd={`url(#${uid}${type})`}
-                    opacity={hover && !focused ? 0.32 : 1}
-                  />
+                  <g key={edge.from + ":" + edge.to} opacity={hover && !focused ? 0.32 : 1}>
+                    <path className={`sm-edge ${type}`} d={edge.d} markerEnd={`url(#${uid}${type})`} />
+                    {incident && <path d={edge.d} className="sm-flow" pathLength="100" />}
+                  </g>
                 );
               })}
             </svg>
             {graph.nodes.map(({ service: s, x, y }) => {
               const status = stateAt(s, i, first, top);
               const { icon: Status, text } = states[status];
-              const Icon = /redis|valkey|database/.test(s.id) ? Database : /frontend/.test(s.id) ? Monitor : Box;
+              const Icon = iconForService(s.id);
               return (
                 <button
                   type="button"
@@ -430,20 +450,31 @@ function Diagram({
   );
 }
 
-function Explorer({ data, lanes, verdict, onEvidence, source, replayRequest }: Props & { data: ServiceMapData }) {
+function Explorer({ id, data, lanes, verdict, onEvidence, source, replayRequest, startAt, positionRef }: Props & { data: ServiceMapData }) {
   const last = data.points - 1;
   const first = Math.min(...data.services.map((s) => s.onset?.index ?? Infinity));
   const initial = data.services.find((s) => s.onset?.index === first) ?? data.services.find((s) => s.alerts.length) ?? data.services[0];
-  const [picked, setPicked] = useState("");
+  const shared = startAt?.id === id && startAt.sample <= last && data.services.some((s) => s.id === startAt.service) ? startAt : null;
+  const [picked, setPicked] = useState(shared?.service ?? "");
   const leadIn = Number.isFinite(first) ? Math.max(0, first - 3) : 0;
-  const [i, setIndex] = useState(replayRequest ? leadIn : last);
+  const [i, setIndex] = useState(replayRequest ? leadIn : (shared?.sample ?? last));
   const [playing, setPlaying] = useState(Boolean(replayRequest && last));
-  const [mode, setMode] = useState<"path" | "all" | "lanes">("path");
+  const [speed, setSpeed] = useState(1);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [mode, setMode] = useState<ReplayPosition["view"]>(shared?.view ?? "path");
   const [expanded, setExpanded] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const expandTrigger = useRef<HTMLButtonElement>(null);
   const focusAfterClose = useRef(false);
   const active = data.services.find((s) => s.id === picked) ?? initial;
+  // Keep sharing in sync without re-rendering the workspace on every frame.
+  useEffect(() => {
+    if (!positionRef) return;
+    positionRef.current = { id, sample: i, service: active.id, view: mode };
+    return () => {
+      positionRef.current = null;
+    };
+  }, [id, i, active.id, mode, positionRef]);
   const elapsed = (index: number) => clock(data.start + index * data.step * 1000);
   const counts = useMemo(() => {
     const v = Array(data.points).fill(0) as number[];
@@ -462,10 +493,10 @@ function Explorer({ data, lanes, verdict, onEvidence, source, replayRequest }: P
         setIndex(i + 1);
         if (i + 1 >= last) setPlaying(false);
       },
-      Math.abs(i - first) < 4 ? 850 : 240,
+      (Math.abs(i - first) < 4 ? 850 : 240) / speed,
     );
     return () => clearTimeout(t);
-  }, [playing, i, first, last]);
+  }, [playing, i, first, last, speed]);
   useEffect(() => {
     if (expanded) dialog.current?.showModal();
     else {
@@ -478,7 +509,7 @@ function Explorer({ data, lanes, verdict, onEvidence, source, replayRequest }: P
   }, [expanded]);
 
   const content = (
-    <section className="sm" aria-label="Service dependencies">
+    <section className="sm" aria-label="Service dependencies" data-playing={playing}>
       <div className="sm-head">
         <h2>
           <GitFork size={18} />
@@ -578,8 +609,25 @@ function Explorer({ data, lanes, verdict, onEvidence, source, replayRequest }: P
               >
                 <SkipForward size={16} />
               </button>
+              <button
+                className="btn btn-quiet sm-speed mono"
+                aria-label={`Playback speed ${speed}×`}
+                title="Change playback speed"
+                onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1)}
+              >
+                {speed}×
+              </button>
             </div>
-            <div className="sm-scrub" title="Alert volume per sample">
+            <div className="sm-scrub" onPointerLeave={() => setHoverIndex(null)}>
+              {hoverIndex !== null && (
+                <span
+                  className="sm-tip"
+                  aria-hidden="true"
+                  style={{ left: `clamp(72px, ${(100 * hoverIndex) / Math.max(last, 1)}%, 100% - 72px)` }}
+                >
+                  {elapsed(hoverIndex)} · {counts[hoverIndex]} {counts[hoverIndex] === 1 ? "alert" : "alerts"}
+                </span>
+              )}
               <div className="sm-histogram" aria-hidden="true">
                 {counts.map((n, j) => (
                   <i key={j} style={{ height: 3 + (22 * n) / maxCount }} data-past={j <= i} />
@@ -592,7 +640,13 @@ function Explorer({ data, lanes, verdict, onEvidence, source, replayRequest }: P
                 max={last}
                 value={i}
                 aria-label="Incident timeline"
-                aria-valuetext={elapsed(i) + " UTC"}
+                aria-valuetext={`${elapsed(i)} UTC, ${counts[i]} alerts`}
+                onPointerMove={(e) => {
+                  if (e.pointerType !== "mouse") return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const position = (e.clientX - rect.left - 6) / Math.max(1, rect.width - 12);
+                  setHoverIndex(Math.round(last * Math.min(1, Math.max(0, position))));
+                }}
                 onChange={(e) => seek(e.currentTarget.valueAsNumber)}
               />
               <div className="sm-axis mono">

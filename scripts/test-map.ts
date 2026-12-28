@@ -3,6 +3,7 @@ import { SYNTHETIC_SCENARIOS } from "../src/fixtures";
 import { serviceMap } from "../src/lib/service-map";
 import { focusServices, mapLayout } from "../src/lib/map-layout";
 import { lanesOf } from "../src/lib/lanes";
+import { readReplayPosition, replayLink, type ReplayPosition } from "../src/lib/replay-link";
 
 for (const s of SYNTHETIC_SCENARIOS) {
   const t = s.telemetry;
@@ -54,3 +55,15 @@ assert.deepEqual(alt.services[0].calls, ["b"]);
 assert.deepEqual(alt.services[0].latency, []);
 assert.equal(mapLayout(alt.services, false).edges.length, 2);
 console.log("PASS  Service map topology, timing, decoys and layouts on all replay fixtures");
+for (const view of ["path", "all", "lanes"] as const) {
+  for (const sample of [0, 36, 59]) {
+    const saved: ReplayPosition = { id: "S04", sample, service: "redis-cart", view };
+    const link = new URL(replayLink("https://example.test", "S04", saved));
+    assert.deepEqual(readReplayPosition(link.searchParams), saved);
+    assert.equal(replayLink(link.origin, "S03", saved), "https://example.test/workspace?incident=S03");
+  }
+}
+for (const sample of ["", "-1", "1.5", "123456789", "NaN"]) {
+  assert.equal(readReplayPosition(new URLSearchParams({ incident: "S04", sample, service: "redis-cart" })), null);
+}
+console.log("PASS  Replay links retain the selected service, sample and view and reject invalid samples");

@@ -11,6 +11,23 @@ export default function LoginForm({ configured }: { configured: boolean }) {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
+  if (!configured)
+    return (
+      <section className="k-login-card">
+        <div className="k-key">
+          <LockKeyhole size={22} />
+        </div>
+        <h1>Explore Kaval</h1>
+        <p>Team sign-in isn’t configured on this deployment. You can still investigate every incident in the demo.</p>
+        <Link className="btn btn-lg btn-primary" href="/workspace?incident=S04">
+          Open demo workspace <ArrowRight size={18} />
+        </Link>
+        <details className="k-access-help">
+          <summary>How do I get team access?</summary>
+          <p>Ask your Kaval administrator to enable team sign-in and issue a personal viewer or approver code.</p>
+        </details>
+      </section>
+    );
   return (
     <form
       className="k-login-card"
@@ -65,9 +82,8 @@ export default function LoginForm({ configured }: { configured: boolean }) {
           value={code}
           placeholder="Enter your access code"
           readOnly={busy}
-          disabled={!configured}
           aria-invalid={!!error}
-          aria-describedby={error || !configured ? "login-note" : undefined}
+          aria-describedby={error ? "login-note" : undefined}
           onChange={(e) => {
             setCode(e.target.value);
             setError("");
@@ -78,7 +94,6 @@ export default function LoginForm({ configured }: { configured: boolean }) {
           type="button"
           aria-label={visible ? "Hide access code" : "Show access code"}
           onClick={() => setVisible(!visible)}
-          disabled={!configured}
         >
           {visible ? <EyeOff size={18} /> : <Eye size={18} />}
         </button>
@@ -89,16 +104,15 @@ export default function LoginForm({ configured }: { configured: boolean }) {
           {error}
         </div>
       )}
-      {!configured && (
-        <div className="k-note" id="login-note">
-          Team sign-in isn’t configured on this deployment. You can still explore the replay demo.
-        </div>
-      )}
-      <button className="btn btn-lg btn-primary" disabled={!configured || busy || !code.trim()} aria-busy={busy}>
+      <details className="k-access-help">
+        <summary>Where do I get a code?</summary>
+        <p>Your Kaval administrator issues personal access codes. Enter just your code, without your name or role.</p>
+      </details>
+      <button className="btn btn-lg btn-primary" disabled={busy || !code.trim()} aria-busy={busy}>
         {busy ? "Signing in…" : "Sign in"} <ArrowRight size={18} />
       </button>
       <div className="k-login-alt">
-        No code? <Link href="/workspace?incident=S04">Explore the demo</Link>
+        Just exploring? <Link href="/workspace?incident=S04">Explore the demo</Link>
       </div>
     </form>
   );
