@@ -214,7 +214,8 @@ export async function investigate(t: Telemetry, opts: InvestigateOptions = {}): 
   };
 
   const wantGemini = opts.useGemini !== false;
-  const limits = opts.fast ? { timeoutMs: opts.fast.timeoutMs, maxRetries: 0 } : {};
+  // Fast mode: one retry (1 s wait) for a busy Gemini, then the rules answer stands.
+  const limits = opts.fast ? { timeoutMs: opts.fast.timeoutMs, maxRetries: 1 } : {};
   if (opts.fast) opts = { ...opts, agent: false };
   let fallbackReason: string | undefined = wantGemini ? undefined : "Gemini disabled for this run.";
   if (wantGemini && !geminiConfigured() && !opts.simulate) fallbackReason = "GEMINI_API_KEY is not set on the server.";

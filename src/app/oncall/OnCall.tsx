@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, BellOff, CircleCheck, CircleAlert, LoaderCircle, RotateCcw, ShieldCheck, Plug, GitCommitHorizontal, X } from "lucide-react";
+import { ExternalLink, Bell, BellOff, CircleCheck, CircleAlert, LoaderCircle, RotateCcw, ShieldCheck, Plug, GitCommitHorizontal, X } from "lucide-react";
 import { Mark } from "@/components/Brand";
 import { SuspectRow, Stat } from "@/components/Workspace";
 import EvidencePanel from "@/components/EvidencePanel";
@@ -80,6 +80,8 @@ async function act(body: Record<string, string>) {
 }
 
 export default function OnCall({ me, atlasUrl }: { me: { name: string; role: string }; atlasUrl: string }) {
+  // Two separate apps (Vercel): Atlas opens in its own tab. One app (laptop): side by side.
+  const split = !/^https?:\/\//.test(atlasUrl);
   const [tick, setTick] = useState<Tick | null>(null);
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -124,10 +126,23 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
   }, []);
   useEffect(() => {
     const first = setTimeout(poll, 0);
-    const t = setInterval(poll, 1000);
+    // Browsers slow timers in a background tab to once a minute after a while. The
+    // presenter sits on the Atlas tab, so the once-a-second beat comes from a small
+    // worker, whose timers keep running.
+    let worker: Worker | null = null;
+    let t: ReturnType<typeof setInterval> | null = null;
+    try {
+      const src = URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),1000)"], { type: "text/javascript" }));
+      worker = new Worker(src);
+      worker.onmessage = () => void poll();
+      URL.revokeObjectURL(src);
+    } catch {
+      t = setInterval(poll, 1000);
+    }
     return () => {
       clearTimeout(first);
-      clearInterval(t);
+      worker?.terminate();
+      if (t) clearInterval(t);
     };
   }, [poll]);
 
@@ -158,6 +173,11 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
         </Link>
         <span className="oc-crumb">On-call · {tick?.service.name ?? "Atlas Travel · checkout"}</span>
         <div className="oc-bar-end">
+          {!split && (
+            <a className="btn btn-quiet" href={atlasUrl} target="_blank" rel="noreferrer">
+              <ExternalLink size={16} /> Open Atlas
+            </a>
+          )}
           <button className="btn btn-quiet" onClick={() => setConnect(true)}>
             <Plug size={16} /> Integration
           </button>
@@ -184,7 +204,8 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
         </div>
       </header>
 
-      <div className="oc-split">
+      <div className={split ? "oc-split" : "oc-solo"}>
+        {split && (
         <section className="oc-site" aria-label="Customer site">
           <div className="oc-pane-label">
             <span>Customer view</span>
@@ -194,6 +215,7 @@ export default function OnCall({ me, atlasUrl }: { me: { name: string; role: str
           </div>
           <iframe key={atlasKey} src={atlasUrl} title="Atlas Travel customer site" />
         </section>
+        )}
 
         <main className="oc-kaval" aria-label="Kaval">
           {toast && inc?.status !== "resolved" && (

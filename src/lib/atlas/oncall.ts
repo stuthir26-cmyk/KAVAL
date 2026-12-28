@@ -293,6 +293,14 @@ function atlasAction(v: Verdict, t: Telemetry, release: string): ProposedAction 
   };
 }
 
+/** The rules engine's summary is generic; when the fix is a route restore, say what the
+ *  evidence shows (the release's route change and the gateway's 404) in plain words. */
+function plainCause(v: Verdict, release: string) {
+  const m = v.action?.diff?.match(/^- "checkout": "(.+)"\n\+ "checkout": "(.+)"$/);
+  if (!m || !v.top) return;
+  v.top.summary = `Release ${release} changed checkout's payment route to ${m[1]}, and the payment gateway answers 404 there. The last working route was ${m[2]}.`;
+}
+
 /** Rules first (instant), then Gemini with a short limit. Safe to call twice. */
 export async function runInvestigation(id: string): Promise<void> {
   const inc = await getIncident(id);
@@ -313,6 +321,7 @@ export async function runInvestigation(id: string): Promise<void> {
   const rules = await investigate(structuredClone(t), { useGemini: false, history });
   rules.action = atlasAction(rules, t, rel.id);
   if (rules.action) rules.action.sig = proposalSig(rules.investigation_id, rules.action);
+  plainCause(rules, rel.id);
   rules.stats.alerts_in = Math.max(rules.stats.alerts_in, inc.alerts_in);
   {
     const fresh = (await getIncident(id)) ?? inc;
@@ -337,6 +346,7 @@ export async function runInvestigation(id: string): Promise<void> {
   if (g.mode === "gemini") {
     g.action = atlasAction(g, t, rel.id);
     if (g.action) g.action.sig = proposalSig(g.investigation_id, g.action);
+    if (!g.top?.summary) plainCause(g, rel.id);
     g.stats.alerts_in = Math.max(g.stats.alerts_in, fresh.alerts_in);
     fresh.gemini = g;
     fresh.gemini_state = "done";

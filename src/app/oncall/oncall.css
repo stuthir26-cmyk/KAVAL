@@ -39,6 +39,12 @@
   grid-template-columns: minmax(420px, 44fr) 56fr;
   min-height: 0;
 }
+.oc-solo {
+  display: grid;
+  grid-template-columns: minmax(0, 1100px);
+  justify-content: center;
+  min-height: 0;
+}
 .oc-site {
   display: grid;
   grid-template-rows: auto 1fr;
