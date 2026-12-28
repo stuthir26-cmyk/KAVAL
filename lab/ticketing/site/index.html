@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>After Hours · Night Shift tickets</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/" aria-label="Night Shift tickets"
+          ><svg viewBox="0 0 40 36" width="37" height="32" aria-hidden="true">
+            <path d="M0 33 10 3h8l4 14 5-14h12L29 33h-9l-4-14-5 14Z" /></svg
+          >nightshift</a
+        >
+        <span class="city">Bengaluru</span><span class="badge">Box office</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="poster">
+        <div class="art" aria-hidden="true">
+          <svg
+            id="waves"
+            viewBox="0 0 600 200"
+            preserveAspectRatio="xMidYMid slice"
+          ></svg>
+        </div>
+        <div class="meta">
+          LIVE &nbsp; / &nbsp; ELECTRONIC &nbsp; • &nbsp; ONE NIGHT ONLY
+        </div>
+        <h1>After Hours</h1>
+        <p>
+          Sat, 16 Jan 2027 &nbsp; · &nbsp; 8 PM <span> / </span> The Foundry,
+          Bengaluru
+        </p>
+      </section>
+      <div class="layout">
+        <section class="venue">
+          <div class="heading">
+            <h2>Choose your seat</h2>
+            <small id="available">Loading map…</small>
+          </div>
+          <div class="stage">STAGE</div>
+          <div id="map" aria-label="Seat map" role="group"></div>
+          <div class="legend">
+            <span>Available</span><span>Selected</span><span>Held</span
+            ><span>Sold</span>
+          </div>
+        </section>
+        <section class="ticket" aria-label="Booking details">
+          <div class="meta" id="phase">01 / SELECTION</div>
+          <h2 id="title">Your ticket</h2>
+          <div class="line">
+            <span>Floor seating</span><strong id="seat">Choose a seat</strong>
+          </div>
+          <div class="line">
+            <span>Entry for one</span><strong>₹1,250</strong>
+          </div>
+          <div class="line total"><b>Total</b><strong>₹1,250</strong></div>
+          <div id="notice" role="status"></div>
+          <div id="timer" hidden></div>
+          <div id="barcode" hidden></div>
+          <button id="primary" disabled>Hold seat</button>
+          <p id="detail">Local checkout · No real payment</p>
+          <small id="reference"></small>
+        </section>
+      </div>
+      <footer>
+        <span id="access">Main entrance</span><span id="version"></span>
+      </footer>
+    </main>
+  </body>
+</html>
