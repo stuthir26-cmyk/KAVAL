@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: storefront
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -68,7 +68,7 @@ spec:
     spec:
       containers:
         - name: quote
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -120,7 +120,7 @@ spec:
     spec:
       containers:
         - name: pricing
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -168,7 +168,7 @@ spec:
     spec:
       containers:
         - name: risk
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -215,7 +215,7 @@ spec:
     spec:
       containers:
         - name: checkout
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -267,7 +267,7 @@ spec:
     spec:
       containers:
         - name: customer
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -314,7 +314,7 @@ spec:
     spec:
       containers:
         - name: fraud
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -361,7 +361,7 @@ spec:
     spec:
       containers:
         - name: policy
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -413,7 +413,7 @@ spec:
     spec:
       containers:
         - name: documents
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -460,7 +460,7 @@ spec:
     spec:
       containers:
         - name: claims
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -513,7 +513,7 @@ spec:
     spec:
       containers:
         - name: notification
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
@@ -560,7 +560,7 @@ spec:
     spec:
       containers:
         - name: traffic
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:

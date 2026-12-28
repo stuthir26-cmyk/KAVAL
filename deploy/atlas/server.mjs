@@ -17,6 +17,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { BASE, priceFor } from "./pricing.mjs";
 
 const { ROLE, ATLAS_TOKEN, RELEASE = "v1" } = process.env;
 const PORT = Number(process.env.PORT || 8080);
@@ -204,7 +205,6 @@ function table(name) {
 
 // ---- the services
 
-const BASE = { Essential: 749, Explorer: 1199, Signature: 1899 };
 const text = (value, name, max = 100) => {
   if (typeof value !== "string" || !value.trim() || value.length > max) throw new Failure(400, "Check the " + name);
   return value.trim();
@@ -284,7 +284,7 @@ const services = {
     "POST /v1/price": async ({ plan }) => {
       if (!Object.hasOwn(BASE, plan)) throw new Failure(400, "Unknown plan");
       const { factor } = await call(setting("RISK_URL"), { destination: "IT", days: 7 });
-      return { price: Math.round(BASE[plan] * factor) };
+      return { price: priceFor(plan, factor) };
     },
   },
   risk: { "POST /v1/score": ({ days }) => ({ factor: days > 30 ? 1.4 : 1 }) },
@@ -409,7 +409,7 @@ const server = createServer(async (req, res) => {
       return out;
     } catch (e) {
       res.statusCode = e.status ?? 500;
-      if (e.status === undefined) log("error", e.message);
+      if (e.status === undefined) log("error", `${key} crashed: ${String(e.stack).split("\n").slice(0, 2).join(" ").replace(/\s+/g, " ")}`);
       else if (e.status < 500) log("warn", `${key} answered HTTP ${e.status}: ${e.message}`);
       s?.end(res.statusCode >= 500, { "http.response.status_code": res.statusCode, "atlas.ref": e.extra?.ref ?? body.ref, "error.message": e.message });
       return { ...e.extra, error: e.status ? e.message : "Service unavailable" };
@@ -425,12 +425,14 @@ server.listen(PORT, () => log("info", `${ROLE} ${RELEASE} listening on ${PORT}`)
 if (ROLE === "traffic") {
   const shop = setting("STOREFRONT_URL");
   let turn = 0;
+  let round = 0;
   let busy = false;
   setInterval(async () => {
     if (busy) return;
     busy = true;
     try {
-      const { id: quote } = await call(shop + "/quotes", { plan: "Explorer" }, 10000);
+      const plan = Object.keys(BASE)[round++ % 3];
+      const { id: quote } = await call(shop + "/quotes", { plan }, 10000);
       const { policy } = await call(shop + "/purchase", { quote }, 20000);
       if (++turn % 5 === 0) await call(shop + "/claims", { policy, reason: "Lost bag (test)" }, 8000);
     } catch {

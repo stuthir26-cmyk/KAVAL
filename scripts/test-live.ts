@@ -16,6 +16,7 @@ import { analyse, rankSuspects } from "../src/lib/analysis";
 import { markSettled, reversibleChange } from "../src/lib/changes";
 import { Ledger } from "../src/lib/ledger";
 import { runTest } from "../src/lib/tools";
+import { rejectCode, releaseOf, testsFailed, testsPassed } from "../src/lib/live/codefix";
 import type { ChangeRecord, ProposedAction, Telemetry } from "../src/lib/types";
 
 const SERVICES = [...OTEL_SERVICES];
@@ -235,6 +236,21 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.match(ledger.items[0].text, /20:57:46.*already reversed/);
     // Right after Kaval's fix nothing is left to undo.
     assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
+  });
+
+  await run("Code fix: unsafe patches are refused before they run, and only known releases are patched", async () => {
+    const good = readFileSync("deploy/atlas/pricing.mjs", "utf8");
+    const test = 'import { test } from "node:test";\nimport { priceFor } from "./pricing.mjs";\ntest("x", () => priceFor("Signature", 1));';
+    assert.equal(rejectCode(good, test), null);
+    for (const bad of ['import fs from "node:fs";', "process.env.ATLAS_TOKEN;", "fetch('http://x');", "while (true) {}"]) assert.match(rejectCode(good + bad, test) ?? "", /may not use/);
+    assert.match(rejectCode(good, test + '\nimport cp from "node:child_process";') ?? "", /may not import/);
+    assert.match(rejectCode(good, "") ?? "", /empty/);
+    // Real case: node refused a flag and exited 9. That must not count as "the test caught the bug".
+    assert.equal(testsFailed({ ok: false, output: "node: bad option: --test-isolation=none" }), false);
+    assert.equal(testsFailed({ ok: false, output: "# pass 0\n# fail 1" }), true);
+    assert.equal(testsPassed({ ok: true, output: "" }), false);
+    const change: ChangeRecord = { ts: "2026-12-28T21:14:12Z", service: "pricing", kind: "deploy", detail: "image atlas:offer-00000000", previous: "image atlas:v5" };
+    assert.equal(releaseOf({ changes: [change] }, "pricing"), null, "no stored source, no patch");
   });
 
   await run("Atlas: pod logs keep their service, level and support reference", async () => {

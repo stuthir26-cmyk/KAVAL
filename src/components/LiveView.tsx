@@ -11,6 +11,7 @@ import { evidenceLink } from "@/lib/live/links";
 import type { Verdict } from "@/lib/types";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import CodeFixPanel from "./CodeFixPanel";
 
 const ServiceMap = dynamic(() => import("./ServiceMap"));
 
@@ -392,6 +393,8 @@ export function LiveSheet({ id, data, refresh }: { id: string; data: LiveData; r
           )}
         </section>
       )}
+
+      {inc.verdict && <CodeFixPanel key={`code-${id}`} id={id} recovered={inc.state === "recovered" || inc.state === "closed"} approver={approver} />}
 
       <ErrorChart inc={inc} />
       {invId && <ServiceMap key={id} source="live" id={id} verdict={verdict}/>}

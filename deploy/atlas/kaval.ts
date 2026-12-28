@@ -62,6 +62,8 @@ const env: NodeJS.ProcessEnv = {
   KAVAL_STACK: "atlas",
   KAVAL_NAMESPACE: "atlas",
   KAVAL_POD_LOGS: "true",
+  KAVAL_CODE_FIX: "true",
+  KAVAL_RELEASES_DIR: join(home, "releases"),
   KAVAL_SECRET: secret,
   KAVAL_WEBHOOK_TOKEN: webhook,
   KAVAL_ACCESS_CODES: codes.replace(/\r?\n/g, ","),

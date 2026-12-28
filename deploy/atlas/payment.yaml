@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: payment
-          image: atlas:v4
+          image: atlas:v5
           ports:
             - containerPort: 8080
           env:
