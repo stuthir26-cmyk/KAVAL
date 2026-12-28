@@ -1,3 +1,3 @@
 export function accepts(seconds) {
-  return Number.isInteger(seconds) && seconds > 0 && seconds <= 900;
+  return Number.isInteger(seconds) && seconds >= 30 && seconds <= 900;
 }
