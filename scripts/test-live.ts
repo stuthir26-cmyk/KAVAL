@@ -240,6 +240,14 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
   });
 
+  await run("Repeat: the same bad release after Gemini's patch went live is still offered for undo", async () => {
+    // Real Night Shift history. Kaval's own undo and patch are hidden from the evidence, which left a gap.
+    const image = (ts: string, from: string, to: string, rev: number, by_kaval = false) => ({ ts, service: "seats", kind: "deploy" as const, detail: `image nightshift:${to}`, previous: `image nightshift:${from}`, from_revision: rev - 1, to_revision: rev, ...(by_kaval ? { by_kaval } : {}) });
+    const all = [image("2026-12-29T04:09:01Z", "v1", "frontrow", 13), image("2026-12-29T04:11:26Z", "frontrow", "v1", 14, true), image("2026-12-29T04:13:40Z", "v1", "fix", 15, true), image("2026-12-29T04:27:07Z", "fix", "frontrow", 16)];
+    const shown = markSettled(all).filter((c) => !c.by_kaval);
+    assert.equal(reversibleChange(shown, "seats", Date.parse("2026-12-29T04:27:13Z"), true)?.from_revision, 15);
+  });
+
   await run("Blips: a short disturbance that already ended does not hide the outage that is still going on", async () => {
     // Seen on the demo laptop: it paused for a few seconds, and 30 s later checkout really broke.
     const slow = [...Array(26).fill(5), 26, 26, 26, 26, ...Array(10).fill(5)];

@@ -75,6 +75,8 @@ export interface Telemetry {
   spans: Span[];
   events: K8sEvent[];
   changes: ChangeRecord[];
+  /** The changes were marked against the full history, Kaval's own fixes included, so do not mark them again. */
+  changes_marked?: boolean;
   alerts: FiredAlert[];
   /** Sources that were unavailable when this window was collected. */
   missing: { source: Source; service?: string; reason: string }[];

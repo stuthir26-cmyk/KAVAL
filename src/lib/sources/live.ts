@@ -727,6 +727,7 @@ export async function collectLiveTelemetry(
     // Kaval's own approved fixes are left out, so the next investigation never suspects them,
     // but only after they have been used to see which changes are already reversed.
     t.changes.push(...markSettled(recentChanges(startMs - 30 * 60 * 1000, endMs)).filter((c) => !c.by_kaval && t.services.includes(c.service)));
+    t.changes_marked = true;
     t.events.push(...recentEvents(startMs, endMs).filter((e) => t.services.includes(e.service)));
     for (const svc of t.services) {
       for (const metric of ["available", "restarts"] as const) {

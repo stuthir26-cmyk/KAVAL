@@ -16,7 +16,7 @@ function chaosName(detail: string): { kind: string; name: string } | null {
 
 /** `onset` is when this service first looked abnormal; without it, the end of the window is used. */
 export function proposeAction(service: string, cause: CauseType, t: Telemetry, onset?: string): ProposedAction | null {
-  const change = reversibleChange(t.changes, service, Date.parse(onset ?? "") || Date.parse(t.start) + t.points * t.step_s * 1000);
+  const change = reversibleChange(t.changes, service, Date.parse(onset ?? "") || Date.parse(t.start) + t.points * t.step_s * 1000, t.changes_marked);
   const dep = `deployment/${service}`;
   const mk = (title: string, args: string, diff: string, risk: ProposedAction["risk"] = "low"): ProposedAction => ({
     id: `A-${service}-${cause}`,
