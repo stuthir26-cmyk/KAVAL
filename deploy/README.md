@@ -20,20 +20,20 @@ Kaval is at http://127.0.0.1:3290 for everyone. The access code decides which co
 
 ## Break something
 
-Wait about 6 minutes after a deploy, so Kaval has a normal baseline to compare with.
+| Fault | Atlas Travel | Night Shift | What Kaval offers |
+|---|---|---|---|
+| Release with a code bug | `./demo/break-atlas-code.sh` | `./demo/break-nightshift-code.sh` | Undo, then Gemini's patch |
+| Wrong payment address | `./demo/break-atlas-config.sh` | `./demo/break-nightshift-config.sh` | Undo |
+| Payment switched off | `./demo/break-atlas-down.sh` | `./demo/break-nightshift-down.sh` | Switch it back on |
 
-```bash
-npm run atlas:release -- offer              # Atlas: Signature plan prices crash
-npm run nightshift:release -- frontrow      # Night Shift: seat holds end after 0.3 to 0.6 s
-```
+The scripts refuse to run within 6 minutes of a change, because Kaval needs a normal baseline to compare with. `--force` skips that.
 
 Both releases pass their own tests and contain a planted bug. Approve the undo first. Once the service has recovered, approve Gemini's patch.
 
 ## Go back to normal
 
 ```bash
-kubectl --context kind-atlas -n atlas set image deployment/pricing pricing=atlas:v5
-kubectl --context kind-atlas -n nightshift set image deployment/seats seats=nightshift:v1
+./demo/reset.sh
 ```
 
 ## Limits
