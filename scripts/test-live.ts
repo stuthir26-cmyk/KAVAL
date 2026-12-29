@@ -240,6 +240,20 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
   });
 
+  await run("Blips: a short disturbance that already ended does not hide the outage that is still going on", async () => {
+    // Seen on the demo laptop: it paused for a few seconds, and 30 s later checkout really broke.
+    const slow = [...Array(26).fill(5), 26, 26, 26, 26, ...Array(10).fill(5)];
+    const failing = [...Array(35).fill(0), 0.3, 0.6, 1, 1, 1];
+    const make = (checkout: number[]): Telemetry => ({
+      start: "2026-12-28T21:40:00.000Z", step_s: 5, points: 40, services: ["checkout", "payment"], topology: { checkout: ["payment"], payment: [] },
+      metrics: { checkout: { error_rate: checkout }, payment: { error_rate: Array(40).fill(0), p95_ms: slow } },
+      logs: [], spans: [], events: [], changes: [], alerts: [], missing: [],
+    });
+    assert.equal(analyse(make(failing)).firstOnset.payment, null, "the ended blip is ignored");
+    assert.equal(rankSuspects(make(failing), analyse(make(failing)))[0].service, "checkout");
+    assert.equal(analyse(make(Array(40).fill(0))).firstOnset.payment?.metric, "p95_ms", "with nothing else wrong, the blip is still reported");
+  });
+
   await run("Near-ties: traces decide when a victim's metrics cross the limit one reading before the cause", async () => {
     // Seen on Night Shift: all of booking's requests fail, but only half of seats', so booking looked first.
     const rates = { booking: [0.2, 0.49, 0.76, 1], seats: [0.004, 0.2, 0.35, 0.49] };
@@ -472,8 +486,10 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     const { loadIncidents, recoveryTick } = await import("../src/lib/live/incidents");
     type Reply = { status: number; short: string | null; long: string | null }; // values for the 30 s and 1 min windows
     let reply: Reply = { status: 200, short: null, long: null };
+    const asked: string[] = [];
     const server = createServer((req, res) => {
       const q = new URL(req.url ?? "/", "http://x").searchParams.get("query") ?? "";
+      asked.push(q);
       const v = q.includes("[30s]") ? reply.short : reply.long;
       res.statusCode = reply.status;
       res.setHeader("content-type", "application/json");
@@ -506,6 +522,7 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
       const broken = await check({ status: 200, short: "0.5", long: "0.5" });
       assert.equal(broken.state, "not_recovered");
       assert.match(broken.recovery!.note!, /not back to normal/i);
+      assert.ok(asked.length && asked.every((q) => /and on \(service_name\) \(sum by .* > 0\)$/.test(q)), "a service without traffic is unknown, never recovered");
     } finally {
       server.close();
       for (const [k, v] of [["PROM_URL", saved.prom], ["KAVAL_RECOVER_S", saved.rec], ["KAVAL_GIVE_UP_S", saved.up]] as const) {

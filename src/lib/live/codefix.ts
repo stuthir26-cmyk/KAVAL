@@ -23,6 +23,7 @@ import { appendAudit, loadDoc, saveDoc } from "../store";
 import type { Telemetry } from "../types";
 import { company, type CompanyId } from "./company";
 import { kubectl, NAMESPACE, type K8sDeployment } from "./k8s";
+import { giveUpMs, patchWatchMs, tickMs } from "./timing";
 import { expectKavalChange } from "./watcher";
 
 const run = promisify(execFile);
@@ -291,22 +292,22 @@ async function deploy(f: CodeFix, dir: string, by: string, errorRate: (service: 
   await kubectl(args, 20000);
   await kubectl(["rollout", "status", `deployment/${f.service}`, "-n", NAMESPACE(), "--timeout=60s"], 70000);
   f.state = "checking";
-  await save(f, `Shipped: kubectl ${args.join(" ")}. Watching ${f.service} for 60 s of normal traffic.`);
+  await save(f, `Shipped: kubectl ${args.join(" ")}. Watching ${f.service} for ${patchWatchMs() / 1000} s of normal traffic.`);
   await appendAudit({ investigation_id: f.incident_id, actor: "kaval", kind: "action", decision: "approve", detail: `Shipped ${f.image} after approval by ${by}` });
   const started = Date.now();
   let normalSince = 0;
-  while (Date.now() - started < 180000) {
-    await new Promise((r) => setTimeout(r, 5000));
+  while (Date.now() - started < giveUpMs()) {
+    await new Promise((r) => setTimeout(r, tickMs()));
     const v = await errorRate(f.service).catch(() => null);
     if (v !== null && v <= 0.05) normalSince ||= Date.now();
     else normalSince = 0;
-    if (normalSince && Date.now() - normalSince >= 60000) {
+    if (normalSince && Date.now() - normalSince >= patchWatchMs()) {
       f.state = "live";
-      await save(f, `The fixed release is live and ${f.service} stayed normal for 60 s.`);
+      await save(f, `The fixed release is live and ${f.service} stayed normal for ${patchWatchMs() / 1000} s.`);
       return;
     }
   }
   f.state = "not_healthy";
-  f.error = `${f.service} did not stay normal for 60 s. To go back: kubectl set image deployment/${f.service} ${f.service}=${target().base} -n ${NAMESPACE()}`;
+  f.error = `${f.service} did not stay normal for ${patchWatchMs() / 1000} s. To go back: kubectl set image deployment/${f.service} ${f.service}=${target().base} -n ${NAMESPACE()}`;
   await save(f, f.error);
 }

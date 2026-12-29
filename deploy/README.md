@@ -30,7 +30,7 @@ Kaval is at http://127.0.0.1:3290 for everyone. The access code decides which co
 
 `./demo/list.sh` shows every fault, including wrong databases, missing settings, services switched off and false clues.
 
-The scripts refuse to run within 6 minutes of a change, because Kaval needs a normal baseline to compare with. `--force` skips that.
+The scripts refuse to run within 4 minutes of a change, because Kaval needs a normal baseline to compare with. `--force` skips that.
 
 Both releases pass their own tests and contain a planted bug. Approve the undo first. Once the service has recovered, approve Gemini's patch.
 

@@ -1,4 +1,4 @@
-# Prometheus asks every Atlas service for its numbers every 5 seconds and keeps 6 hours.
+# Prometheus asks every Atlas service for its numbers every 2 seconds and keeps 6 hours.
 # Alert rules live in alerts.yaml. After changing either file:
 #   kubectl apply -f deploy/atlas/ && kubectl rollout restart deployment/prometheus -n atlas
 apiVersion: v1
@@ -9,8 +9,8 @@ metadata:
 data:
   prometheus.yml: |
     global:
-      scrape_interval: 5s
-      evaluation_interval: 5s
+      scrape_interval: 2s
+      evaluation_interval: 2s
     rule_files:
       - /etc/prometheus/rules/*.yml
     scrape_configs:

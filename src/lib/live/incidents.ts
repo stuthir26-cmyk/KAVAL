@@ -16,6 +16,7 @@ import { appendAudit, loadDoc, pastIncidents, saveDoc, saveInvestigation } from 
 import type { ProposedAction, Verdict } from "../types";
 import { startCodeFix } from "./codefix";
 import { kubectl, NAMESPACE, revisionOf, type K8sDeployment } from "./k8s";
+import { delayS, giveUpMs, normalS, recoverMs, recoverWindowS, tickMs } from "./timing";
 import { expectKavalChange, startWatcher } from "./watcher";
 
 const run = promisify(execFile);
@@ -73,9 +74,6 @@ export interface Incident {
 
 const KEEP = 60;
 const FOLD_MS = 30 * 60 * 1000;
-const delayS = () => Number(process.env.KAVAL_INVESTIGATE_DELAY_S ?? 45);
-const RECOVER_MS = () => Number(process.env.KAVAL_RECOVER_S ?? 60) * 1000;
-const GIVE_UP_MS = () => Number(process.env.KAVAL_GIVE_UP_S ?? 180) * 1000;
 
 interface LoopState {
   loaded: boolean;
@@ -209,7 +207,7 @@ async function runInvestigation(id: string) {
   if (!inc || !["open", "investigating"].includes(inc.state)) return;
   inc.state = "investigating";
   inc.times.investigate_at = now();
-  say(inc, "Collecting the last 10 minutes of metrics, logs, traces and changes.");
+  say(inc, "Collecting the latest metrics, logs, traces and changes.");
   await persist();
   try {
     const t = await collectLiveTelemetry({ stack: configuredStack() });
@@ -332,9 +330,9 @@ export async function approveIncident(id: string, by: string, execute = kubectl)
     }
     inc.state = "checking";
     inc.recovery = { status: "checking" };
-    say(inc, `Applied. Checking recovery: ${Math.round(RECOVER_MS() / 1000)} s of normal ${inc.watch?.metric === "p95_ms" ? "response times" : "error rate"} counts as recovered.`);
+    say(inc, `Applied. Checking recovery: ${normalS()} s of normal ${inc.watch?.metric === "p95_ms" ? "response times" : "error rate"} counts as recovered.`);
     await appendAudit({ investigation_id: inc.investigation_id ?? inc.id, actor: "kaval", kind: "action", decision: "approve", detail: `Applied after approval by ${by}: ${action.apply_command}` });
-    schedule(inc.id, 5000, () => recoveryTick(inc.id));
+    schedule(inc.id, tickMs(), () => recoveryTick(inc.id));
   } catch (e) {
     inc.state = "failed";
     inc.apply.error = ((e as { stderr?: string }).stderr || (e as Error).message).slice(0, 600);
@@ -405,11 +403,22 @@ function undoCommand(inc: Incident): string | null {
   return before && before !== after ? `kubectl rollout undo deployment/${dep} --to-revision=${before} -n ${NAMESPACE()}` : null;
 }
 
-/** Error rate now, or null when unknown. The 30 s window reacts faster; the 1 min window fills its gaps. */
-export async function currentErrorRate(service: string): Promise<number | null> {
-  const q = promBatchQueries(configuredStack(), NAMESPACE()).error_rate[0];
-  return (await promInstant(q.replaceAll("[1m]", "[30s]"))).get(service) ?? (await promInstant(q)).get(service) ?? null;
+/**
+ * The latest reading for a service, or null when unknown. A service without traffic has not
+ * recovered, it is only quiet, so its error rate counts as unknown instead of 0. The short
+ * window reacts faster but can miss a late sample; then the 1 min window decides.
+ */
+async function latest(service: string, metric: "error_rate" | "p95_ms"): Promise<number | null> {
+  for (const w of [`${recoverWindowS()}s`, "1m"]) {
+    const q = promBatchQueries(configuredStack(), NAMESPACE(), w)[metric][0];
+    const busy = `sum by (service_name) (rate(traces_span_metrics_calls_total[${w}])) > 0`;
+    const v = (await promInstant(metric === "error_rate" ? `(${q}) and on (service_name) (${busy})` : q)).get(service);
+    if (v !== undefined && Number.isFinite(v)) return v;
+  }
+  return null;
 }
+
+export const currentErrorRate = (service: string) => latest(service, "error_rate");
 
 export async function recoveryTick(id: string) {
   const inc = getIncident(id);
@@ -417,10 +426,7 @@ export async function recoveryTick(id: string) {
   const w = inc.watch;
   let v: number | null = null;
   try {
-    // A healthy service with traffic reports a real 0, so no number means "unknown", never 0%.
-    // The 30 s window reacts faster but can miss a late sample; then the 1 min window decides.
-    const q = promBatchQueries(configuredStack(), NAMESPACE())[w.metric][0];
-    v = (await promInstant(q.replaceAll("[1m]", "[30s]"))).get(w.service) ?? (await promInstant(q)).get(w.service) ?? null;
+    v = await latest(w.service, w.metric);
   } catch {
     v = null;
   }
@@ -434,23 +440,23 @@ export async function recoveryTick(id: string) {
     rec.normal_since = undefined;
   }
   const applied = Date.parse(inc.times.applied_at);
-  if (rec.normal_since && Date.now() - Date.parse(rec.normal_since) >= RECOVER_MS()) {
+  if (rec.normal_since && Date.now() - Date.parse(rec.normal_since) >= recoverMs()) {
     rec.status = "recovered";
     rec.recovered_in_s = Math.round((Date.parse(rec.normal_since) - applied) / 1000);
     inc.state = "recovered";
     inc.times.recovered_at = ts;
-    say(inc, `Recovered: ${w.service} back to normal ${rec.recovered_in_s} s after the fix, and stayed normal for ${Math.round(RECOVER_MS() / 1000)} s.`);
+    say(inc, `Recovered: ${w.service} back to normal ${rec.recovered_in_s} s after the fix, and stayed normal for ${normalS()} s.`);
     await appendAudit({ investigation_id: inc.investigation_id ?? inc.id, actor: "kaval", kind: "action", decision: "approve", detail: `Recovery confirmed for ${inc.id}: ${rec.recovered_in_s} s after the fix.` });
-  } else if (Date.now() - applied >= GIVE_UP_MS()) {
+  } else if (Date.now() - applied >= giveUpMs()) {
     rec.status = "not_recovered";
     inc.state = "not_recovered";
     const undo = undoCommand(inc);
     if (undo) inc.undo = { command: undo };
-    const after = `${Math.round(GIVE_UP_MS() / 1000)} s after the fix`;
+    const after = `${Math.round(giveUpMs() / 1000)} s after the fix`;
     rec.note = v === null ? `Could not confirm recovery ${after}: no monitoring data for ${w.service}.` : `Not back to normal ${after}.`;
     say(inc, `${rec.note} ${inc.undo ? "Kaval offers to undo its own fix." : "There is no useful undo, so a person needs to take over."}`);
   } else {
-    schedule(id, 5000, () => recoveryTick(id));
+    schedule(id, tickMs(), () => recoveryTick(id));
   }
   await persist();
 }

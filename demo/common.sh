@@ -19,8 +19,8 @@ settled() {
     exit 1
   fi
   age=$(($(date +%s) - $(date -d "$newest" +%s)))
-  if [ "$age" -lt 360 ] && [ "$FORCE" = false ]; then
-    echo "$ns changed $((age / 60)) min $((age % 60)) s ago. Wait $(((360 - age) / 60 + 1)) more min so Kaval knows what normal looks like."
+  if [ "$age" -lt 240 ] && [ "$FORCE" = false ]; then
+    echo "$ns changed $((age / 60)) min $((age % 60)) s ago. Wait $(((240 - age) / 60 + 1)) more min so Kaval knows what normal looks like."
     echo "To break it anyway: $0 --force"
     exit 1
   fi
@@ -31,5 +31,5 @@ broken() {
   echo "BROKEN: $1"
   echo "Customer sees: $2"
   echo "Shop:  $3"
-  echo "Kaval: http://127.0.0.1:3290  (alert in about 45 s, verdict in about 1 min 40 s)"
+  echo "Kaval: http://127.0.0.1:3290  (incident in about 15 s, verdict about 20 s later)"
 }

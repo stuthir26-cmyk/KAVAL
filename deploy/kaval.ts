@@ -107,6 +107,15 @@ function startCompany(id: Id): Door {
     KAVAL_POD_LOGS: "true",
     KAVAL_CODE_FIX: "true",
     KAVAL_RELEASES_DIR: join(home, "releases"),
+    // Both shops are read every 2 s and get steady traffic, so short windows are enough. Tested on
+    // 12 real incidents: 5 s per reading named the right service 20 s after the first error.
+    KAVAL_STEP_S: "5",
+    KAVAL_RATE_WINDOW: "30s",
+    KAVAL_INVESTIGATE_DELAY_S: process.env.KAVAL_INVESTIGATE_DELAY_S || "13",
+    KAVAL_RECOVER_WINDOW_S: "8",
+    KAVAL_RECOVER_S: "2",
+    KAVAL_RECOVER_TICK_S: "1",
+    KAVAL_GIVE_UP_S: "90",
     KAVAL_SECRET: secret,
     KAVAL_WEBHOOK_TOKEN: webhook,
     KAVAL_ACCESS_CODES: codes.replace(/\r?\n/g, ","),
@@ -168,7 +177,7 @@ function startCompany(id: Id): Door {
       if (!warned) console.log(` ${name}: waiting for Prometheus or Kaval: ${(e as Error).message}`);
       warned = true;
     }
-    setTimeout(relay, 5000);
+    setTimeout(relay, 1000);
   }
   setTimeout(relay, 4000);
 

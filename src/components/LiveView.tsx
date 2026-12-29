@@ -59,7 +59,7 @@ async function call<T>(url: string, body?: unknown): Promise<T> {
   return j;
 }
 
-/** Polls the live incident list every 2 s while the tab is visible. Off (one call) when live mode is off. */
+/** Polls the live incident list every second while the tab is visible. Off (one call) when live mode is off. */
 export function useLive(): { data: LiveData | null; refresh: () => void } {
   const [data, setData] = useState<LiveData | null>(null);
   const refresh = useCallback(() => {
@@ -74,7 +74,7 @@ export function useLive(): { data: LiveData | null; refresh: () => void } {
     if (!data?.live) return;
     const t = setInterval(() => {
       if (!document.hidden) refresh();
-    }, 2000);
+    }, 1000);
     return () => clearInterval(t);
   }, [data?.live, refresh]);
   return { data, refresh };
