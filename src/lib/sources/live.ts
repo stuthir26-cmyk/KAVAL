@@ -93,12 +93,22 @@ export const ATLAS_CALLS: CallGraph = {
   database: [],
 };
 
-export type Stack = "boutique" | "otel" | "atlas";
+/** Night Shift (deploy/nightshift), checked against its manifests in the same way. */
+export const NIGHTSHIFT_CALLS: CallGraph = {
+  boxoffice: ["seats", "booking"],
+  booking: ["seats", "payment", "tickets"],
+  seats: ["database"],
+  tickets: ["database"],
+  payment: [],
+  database: [],
+};
+
+export type Stack = "boutique" | "otel" | "atlas" | "nightshift";
 
 /** The application this Kaval watches (KAVAL_STACK). */
 export function configuredStack(): Stack {
   const s = process.env.KAVAL_STACK;
-  return s === "boutique" || s === "atlas" ? s : "otel";
+  return s === "boutique" || s === "atlas" || s === "nightshift" ? s : "otel";
 }
 
 export interface LiveSourceOptions {
@@ -146,6 +156,9 @@ function defaultStack(stack: Stack = "boutique"): {
 } {
   if (stack === "atlas") {
     return { services: Object.keys(ATLAS_CALLS), topology: structuredClone(ATLAS_CALLS), label: "Atlas Travel" };
+  }
+  if (stack === "nightshift") {
+    return { services: Object.keys(NIGHTSHIFT_CALLS), topology: structuredClone(NIGHTSHIFT_CALLS), label: "Night Shift" };
   }
   if (stack === "otel") {
     return {
@@ -613,7 +626,7 @@ export async function collectLiveTelemetry(
   const endMs = opts.endMs ?? Date.now();
   const startMs = endMs - points * step_s * 1000;
   const timeoutMs = opts.timeoutMs ?? 8000;
-  const namespace = opts.namespace ?? process.env.KAVAL_NAMESPACE ?? (stack === "otel" ? "otel-demo" : stack === "atlas" ? "atlas" : "default");
+  const namespace = opts.namespace ?? process.env.KAVAL_NAMESPACE ?? (stack === "otel" ? "otel-demo" : stack === "boutique" ? "default" : stack);
 
   const services = opts.services?.length ? [...opts.services] : defaults.services;
   const baseTopology = opts.topology ?? defaults.topology;

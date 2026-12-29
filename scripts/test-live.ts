@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { ATLAS_CALLS, collectLiveTelemetry, OTEL_SERVICES, parsePodLog, parseOpenSearchHit, promBatchQueries, splitByService, matchService, jaegerSpans } from "../src/lib/sources/live";
+import { ATLAS_CALLS, NIGHTSHIFT_CALLS, collectLiveTelemetry, OTEL_SERVICES, parsePodLog, parseOpenSearchHit, promBatchQueries, splitByService, matchService, jaegerSpans } from "../src/lib/sources/live";
 import { serviceOfObject } from "../src/lib/live/k8s";
 import { diffSnaps, podEvents, snapOf, type DeploySnap } from "../src/lib/live/watcher";
 import { investigate } from "../src/lib/investigate";
@@ -187,15 +187,17 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.deepEqual([...m.keys()], ["cart"]);
   });
 
-  await run("Atlas: Kaval's service map matches the addresses in the manifests", async () => {
-    const yaml = ["services", "payment"].map((f) => readFileSync(`deploy/atlas/${f}.yaml`, "utf8")).join("\n---\n");
-    const calls: Record<string, string[]> = { database: [] };
-    for (const doc of yaml.split("\n---\n").filter((d) => d.includes("kind: Deployment"))) {
-      const name = doc.match(/\n {2}name: (\S+)/)![1];
-      if (name !== "traffic") calls[name] = [...doc.matchAll(/_URL, value: "http:\/\/([a-z]+):/g)].map((m) => m[1]).concat(doc.includes("DB_HOST") ? ["database"] : []);
+  await run("Atlas and Night Shift: Kaval's service map matches the addresses in the manifests", async () => {
+    for (const [files, expected] of [[["atlas/services", "atlas/payment"], ATLAS_CALLS], [["nightshift/services"], NIGHTSHIFT_CALLS]] as const) {
+      const yaml = files.map((f) => readFileSync(`deploy/${f}.yaml`, "utf8")).join("\n---\n");
+      const calls: Record<string, string[]> = { database: [] };
+      for (const doc of yaml.split("\n---\n").filter((d) => d.includes("kind: Deployment"))) {
+        const name = doc.match(/\n {2}name: (\S+)/)![1];
+        if (name !== "traffic") calls[name] = [...doc.matchAll(/_URL, value: "http:\/\/([a-z]+):/g)].map((m) => m[1]).concat(doc.includes("DB_HOST") ? ["database"] : []);
+      }
+      const sorted = (g: Record<string, string[]>) => Object.fromEntries(Object.keys(g).sort().map((k) => [k, [...g[k]].sort()]));
+      assert.deepEqual(sorted(calls), sorted(expected));
     }
-    const sorted = (g: Record<string, string[]>) => Object.fromEntries(Object.keys(g).sort().map((k) => [k, [...g[k]].sort()]));
-    assert.deepEqual(sorted(calls), sorted(ATLAS_CALLS));
   });
 
   await run("Back-to-back outages: an earlier outage in the window neither hides nor replaces the new one", async () => {
@@ -249,6 +251,10 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.equal(testsFailed({ ok: false, output: "node: bad option: --test-isolation=none" }), false);
     assert.equal(testsFailed({ ok: false, output: "# pass 0\n# fail 1" }), true);
     assert.equal(testsPassed({ ok: true, output: "" }), false);
+    // Every shipped release must be patchable: a comment that trips the filter would block every fix.
+    for (const [file, folder] of [["pricing.mjs", "atlas/releases/offer"], ["holds.mjs", "nightshift/releases/frontrow"]])
+      assert.equal(rejectCode(readFileSync(`deploy/${folder}/${file}`, "utf8"), `import { x } from "./${file}";`, file), null, file);
+    process.env.KAVAL_COMPANY = "atlas";
     const change: ChangeRecord = { ts: "2026-12-28T21:14:12Z", service: "pricing", kind: "deploy", detail: "image atlas:offer-00000000", previous: "image atlas:v5" };
     assert.equal(releaseOf({ changes: [change] }, "pricing"), null, "no stored source, no patch");
   });

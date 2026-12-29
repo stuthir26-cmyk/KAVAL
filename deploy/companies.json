@@ -1,0 +1,22 @@
+{
+  "atlas": {
+    "name": "Atlas Travel",
+    "namespace": "atlas",
+    "context": "kind-atlas",
+    "image": "atlas",
+    "base": "atlas:v5",
+    "patch": { "service": "pricing", "file": "pricing.mjs" },
+    "shop": "storefront",
+    "ports": { "kaval": 3291, "prometheus": 9390, "jaeger": 16686, "shop": 8088 }
+  },
+  "nightshift": {
+    "name": "Night Shift",
+    "namespace": "nightshift",
+    "context": "kind-atlas",
+    "image": "nightshift",
+    "base": "nightshift:v1",
+    "patch": { "service": "seats", "file": "holds.mjs" },
+    "shop": "boxoffice",
+    "ports": { "kaval": 3292, "prometheus": 9391, "jaeger": 16687, "shop": 8089 }
+  }
+}
