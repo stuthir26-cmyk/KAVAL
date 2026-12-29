@@ -15,7 +15,7 @@ import { checkPolicy, proposeAction } from "../src/lib/actions";
 import { analyse, rankSuspects } from "../src/lib/analysis";
 import { markSettled, reversibleChange } from "../src/lib/changes";
 import { Ledger } from "../src/lib/ledger";
-import { runTest } from "../src/lib/tools";
+import { runTest, safePattern } from "../src/lib/tools";
 import { rejectCode, releaseOf, testsFailed, testsPassed } from "../src/lib/live/codefix";
 import type { ChangeRecord, ProposedAction, Telemetry } from "../src/lib/types";
 
@@ -238,6 +238,20 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.match(ledger.items[0].text, /20:57:46.*already reversed/);
     // Right after Kaval's fix nothing is left to undo.
     assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
+  });
+
+  await run("Log patterns: a gap between words works, and everything else stays literal and fast", async () => {
+    // Real case: this pattern ruled out the right cause, because "*" was dropped and "." made literal.
+    const line = "Hold HOLD-1142FC45 on seat D9 ended 0.3 s after it started; customers are promised at least 60 s";
+    for (const p of ["Hold.*ended", "hold .+ ended", "Hold .*? ended", ".*Hold.*ended.*", "refused|Hold.*ended", "seat\\s+D9", "seat \\w+ ended"]) assert.ok(safePattern(p)!.test(line), p);
+    for (const p of ["Hold.*refused", "ended.*Hold", "Hold. ended"]) assert.ok(!safePattern(p)!.test(line), p);
+    // Patterns without a gap mean exactly what they did before.
+    assert.equal(safePattern("timeout|refused")!.source, "timeout|refused");
+    assert.equal(safePattern("v1.2 failed")!.source, "v1\\.2 failed");
+    for (const p of ["", ".*", "|", "***"]) assert.equal(safePattern(p), null, p);
+    const began = Date.now();
+    safePattern("a.*".repeat(40))!.test("a".repeat(400) + "!");
+    assert.ok(Date.now() - began < 200);
   });
 
   await run("Code fix: unsafe patches are refused before they run, and only known releases are patched", async () => {

@@ -39,14 +39,24 @@ export function cleanArgs(tool: string, args: Record<string, unknown>): Record<s
   return out;
 }
 
-function safePattern(p: string): RegExp | null {
-  const cleaned = p.slice(0, 120).replace(/[^\w\s|.:\-=/]/g, " ").trim();
-  if (!cleaned) return null;
-  try {
-    return new RegExp(cleaned.split("|").map((x) => x.trim().replace(/[.]/g, "\\.")).filter(Boolean).join("|"), "i");
-  } catch {
-    return null;
-  }
+/**
+ * Gemini's log pattern as a safe RegExp. Only words, "|" and a gap between words survive: Gemini
+ * often writes "Hold.*ended", and dropping the "*" would search for text that is in no log and
+ * rule out the right cause. Gaps are short and few, so no pattern can be slow.
+ */
+export function safePattern(p: string): RegExp | null {
+  const GAP = "\u0001";
+  let gaps = 0;
+  const cleaned = p
+    .slice(0, 120)
+    .replace(/\\s[*+]?/g, " ")
+    .replace(/(?:\.|\\[wdSW])[*+]\??/g, () => (++gaps <= 2 ? GAP : " "))
+    .replace(/[^\w\s|.:\-=/\u0001]/g, " ");
+  const words = cleaned
+    .split("|")
+    .map((x) => x.trim().replace(/^[\s\u0001]+|[\s\u0001]+$/g, "").replace(/[.]/g, "\\.").replace(/[\s\u0001]*\u0001[\s\u0001]*/g, ".{0,60}"))
+    .filter(Boolean);
+  return words.length ? new RegExp(words.join("|"), "i") : null;
 }
 
 /** Findings go to Gemini (hypothesis board, function responses), so they are redacted like the ledger. */
