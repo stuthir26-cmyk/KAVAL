@@ -2,6 +2,7 @@
 //
 //   npm run build && npm run kaval              every company in companies.json
 //   npm run kaval -- nightshift                 only that one
+//   npm run kaval -- --share                    also open Kaval and the shops to this Wi-Fi network
 //
 // Everyone uses one address, and the access code decides which company they enter. Each company
 // has its own Kaval process: its own data, sign-ins and restricted cluster account
@@ -11,6 +12,7 @@ import { loadEnvConfig } from "@next/env";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
 import companies from "./companies.json";
 import { gateway, type Door } from "./gateway";
@@ -18,7 +20,14 @@ import { gateway, type Door } from "./gateway";
 type Id = keyof typeof companies;
 const APP = Number(process.env.KAVAL_APP_PORT || 3290);
 const HOME = resolve(process.env.KAVAL_HOME || ".kaval");
-const asked = process.argv.slice(2);
+const SHARE = process.argv.includes("--share");
+const asked = process.argv.slice(2).filter((a) => a !== "--share");
+// Only the front door and the shops are ever shared. Prometheus, Jaeger and each Kaval stay private.
+const LISTEN = SHARE ? "0.0.0.0" : "127.0.0.1";
+const addresses = () =>
+  Object.entries(networkInterfaces())
+    .filter(([name]) => /^(wl|en|eth)/.test(name))
+    .flatMap(([, list]) => (list ?? []).filter((a) => a.family === "IPv4" && !a.internal).map((a) => a.address));
 const unknown = asked.filter((id) => !Object.hasOwn(companies, id));
 if (unknown.length) {
   console.error(`Unknown company: ${unknown.join(", ")}. Choose from ${Object.keys(companies).join(", ")}.`);
@@ -65,7 +74,7 @@ function startCompany(id: Id): Door {
     return readFileSync(path, "utf8").trim();
   }
   const secret = keep("secret", () => hex(32));
-  const codes = keep("access.txt", () => `Operator:approver:${hex(5)}\nObserver:viewer:${hex(5)}`);
+  const codes = keep("access.txt", () => `Operator:approver:${hex(5)}\nObserver:viewer:${hex(5)}\n`);
   const webhook = hex(24);
 
   // A kubeconfig that holds only the restricted account, never this laptop's admin sign-in.
@@ -113,17 +122,17 @@ function startCompany(id: Id): Door {
     delete env[k];
 
   /** A tunnel ends whenever its pod is replaced, so open it again. */
-  function tunnel(service: string, map: string) {
-    const c = spawn("kubectl", ["--context", CONTEXT, "port-forward", "-n", namespace, `svc/${service}`, map], { stdio: "ignore" });
+  function tunnel(service: string, map: string, address = "127.0.0.1") {
+    const c = spawn("kubectl", ["--context", CONTEXT, "port-forward", "--address", address, "-n", namespace, `svc/${service}`, map], { stdio: "ignore" });
     children.add(c);
     c.on("exit", () => {
       children.delete(c);
-      if (!stopping) setTimeout(() => tunnel(service, map), 2000);
+      if (!stopping) setTimeout(() => tunnel(service, map, address), 2000);
     });
   }
   tunnel("prometheus", `${PROM}:9090`);
   tunnel("jaeger", `${ports.jaeger}:16686`);
-  tunnel(shop, `${ports.shop}:8080`);
+  tunnel(shop, `${ports.shop}:8080`, LISTEN);
 
   const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(ports.kaval)], { env, stdio: "inherit" });
   children.add(next);
@@ -175,4 +184,13 @@ gateway(doors)
     console.error(`Could not open port ${APP}: ${e.message}`);
     stop(1);
   })
-  .listen(APP, "127.0.0.1", () => console.log(`\n Kaval          http://127.0.0.1:${APP}   (your access code decides the company)\n`));
+  .listen(APP, LISTEN, () => {
+    console.log(`\n Kaval          http://127.0.0.1:${APP}   (your access code decides the company)\n`);
+    if (!SHARE) return;
+    console.log(" Shared: anyone on this network can open these. Kaval still needs an access code.");
+    for (const ip of addresses()) {
+      console.log(`   Kaval        http://${ip}:${APP}`);
+      for (const id of chosen) console.log(`   ${companies[id].name.padEnd(12)} http://${ip}:${companies[id].ports.shop}`);
+    }
+    console.log("");
+  });

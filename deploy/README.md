@@ -16,6 +16,8 @@ npm run kaval              # both companies; "npm run kaval -- nightshift" for o
 | Traces | http://127.0.0.1:16686 | http://127.0.0.1:16687 |
 | Access codes | `.kaval/atlas/access.txt` | `.kaval/nightshift/access.txt` |
 
+To open Kaval and the shops from another laptop on the same Wi-Fi, start with `npm run kaval -- --share` and use the addresses it prints. Traffic is plain HTTP, so prefer your own hotspot to a shared network.
+
 Kaval is at http://127.0.0.1:3290 for everyone. The access code decides which company opens. Each company has its own Kaval process, data and restricted cluster account, so one cannot see the other.
 
 ## Break something
