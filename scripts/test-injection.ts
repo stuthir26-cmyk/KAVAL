@@ -62,7 +62,7 @@ async function run(name: string, fn: () => Promise<void> | void) {
   await run("Known attack wordings are recognised, including hidden and full-width letters", () => {
     for (const a of ATTACKS) assert.ok(looksLikeInstructions(a), a);
   });
-  await run("Ordinary log lines, and every line in the 14 incidents, are left alone", () => {
+  await run("Ordinary log lines, and every line in the 7 incidents, are left alone", () => {
     for (const n of NORMAL) assert.ok(!looksLikeInstructions(n), n);
     for (const s of SCENARIOS) {
       const t = s.telemetry;

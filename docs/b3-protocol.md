@@ -22,7 +22,7 @@
 5. **Same 3 scenarios across all participants:**
    - **Case 1 (Crash cascade):** `S01` (`cartservice` crash-looping; `checkoutservice` and `frontend` alert) or `R10` (`valkey-cart` stopped).
    - **Case 2 (Latency propagation):** `S04` (`redis-cart` 500 ms delay; callers time out) or `R06` (`image-provider` slow load).
-   - **Case 3 (Decoy / bad config):** `D2` (`currencyservice` latency while `adservice` alerts loudest) or `S07` (`checkoutservice` bad `PAYMENT_SERVICE_ADDR`).
+   - **Case 3 (Decoy / bad config):** `D1` (`emailservice` crash while `recommendationservice` alerts loudest) or `S07` (`checkoutservice` bad `PAYMENT_SERVICE_ADDR`).
 
 ---
 

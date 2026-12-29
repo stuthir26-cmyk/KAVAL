@@ -53,7 +53,7 @@ If Gemini is missing, rate-limited (429), or times out, Kaval retries 3 times wi
 | `src/components/LiveView.tsx`, `src/instrumentation.ts` | Live view above the replay list; starts the watcher when `KAVAL_LIVE=true` |
 | `deploy/finale/` | Install script, collector/Prometheus/Alertmanager overlays, Kaval Deployment + restricted RBAC, Dockerfile, runbook |
 | `drills/` | Drills L1–L5 + email decoy (`drill.sh`), drill runner (`runner.ts`); kept outside Kaval on purpose |
-| `src/fixtures/` | 14 synthetic scenarios (S01–S12, D1–D2) used in replay mode |
+| `src/fixtures/` | 7 synthetic scenarios (S01, S03, S04, S07, S08, S10, D1) used in replay mode |
 | `scripts/` | `eval.ts`, `test.ts`, `gen-fixtures.ts`, `record-fixture.ts`, `inject.sh`, `otel/` stack scripts |
 | `eval/` | Rule-based results (`eval/results.*`) and Gemini results (`eval/gemini/`) |
 | `docs/` | PRD, implementation plan, per-person plans, scenarios, human-baseline protocol, progress notes |
@@ -96,7 +96,7 @@ The app runs without a key on the rule-based fallback, labelled as such. `eval.t
 
 ## Current status and results
 
-All numbers are on the 14 **synthetic** scenarios (12 faults across crash, latency, bad config/deploy and resource exhaustion, plus 2 decoys; 2 with a missing data source).
+All numbers are on the original 14 **synthetic** scenarios, 7 of which remain (12 faults across crash, latency, bad config/deploy and resource exhaustion, plus 2 decoys; 2 with a missing data source).
 
 | | Top-1 | Notes |
 |---|---|---|

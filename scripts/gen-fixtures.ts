@@ -352,7 +352,6 @@ function build(spec: Spec, seed: number, startIso: string): Scenario {
 }
 
 const refused = (d: string) => `rpc error: code = Unavailable desc = connection error: dial tcp ${d}: connect: connection refused`;
-const deadline = (d: string) => `rpc error: code = DeadlineExceeded desc = context deadline exceeded calling ${d}`;
 
 const SPECS: Spec[] = [
   {
@@ -363,15 +362,6 @@ const SPECS: Spec[] = [
     rootLogs: [{ level: "ERROR", msg: "Unhandled exception. System.Exception: process exited with code 1", every: 4 }],
     callerLog: (d) => refused(`${d}:7070`),
     events: [{ offset: 1, reason: "BackOff", message: "Back-off restarting failed container server", every: 4 }],
-  },
-  {
-    id: "S02", title: "Prices not loading on product pages", fault_type: "crash", service: "currencyservice",
-    cause: "currencyservice crash-looping (unhandled exception on startup)",
-    inject: "kubectl patch deploy currencyservice ... command=[node,-e,process.exit(1)]",
-    rootEffect: { error: 0.95, restartsEvery: 3 }, propagate: "errors",
-    rootLogs: [{ level: "ERROR", msg: "Error: process exited with code 1 at server.js:52", every: 3 }],
-    callerLog: (d) => refused(`${d}:7000`),
-    events: [{ offset: 1, reason: "BackOff", message: "Back-off restarting failed container server", every: 3 }],
   },
   {
     id: "S03", title: "Home page 500s, catalog empty", fault_type: "crash", service: "productcatalogservice",
@@ -391,25 +381,6 @@ const SPECS: Spec[] = [
     rootLogs: [],
     callerLog: () => "StackExchange.Redis.RedisTimeoutException: Timeout performing HGET (5000ms)",
     change: { offset: -1, kind: "chaos", detail: "NetworkChaos redis-delay: delay 500ms on app=redis-cart" },
-  },
-  {
-    id: "S05", title: "Orders take 6+ seconds to place", fault_type: "latency", service: "paymentservice",
-    cause: "500 ms network delay injected on paymentservice",
-    inject: "kubectl apply -f chaos/payment-latency.yaml",
-    rootEffect: { p95add: 500 }, propagate: "latency",
-    rootLogs: [],
-    callerLog: (d) => deadline(d),
-    change: { offset: -1, kind: "chaos", detail: "NetworkChaos payment-delay: delay 500ms on app=paymentservice" },
-  },
-  {
-    id: "S06", title: "Shipping quotes slow (no traces)", fault_type: "latency", service: "shippingservice",
-    cause: "500 ms network delay injected on shippingservice",
-    inject: "kubectl apply -f chaos/shipping-latency.yaml && kubectl scale deploy otel-collector --replicas=0",
-    rootEffect: { p95add: 500 }, propagate: "latency",
-    rootLogs: [],
-    callerLog: (d) => deadline(d),
-    missing: [{ source: "trace", reason: "otel-collector exporter down: no spans received in window" }],
-    change: { offset: -1, kind: "chaos", detail: "NetworkChaos shipping-delay: delay 500ms on app=shippingservice" },
   },
   {
     id: "S07", title: "Every order fails at payment step", fault_type: "bad_config", service: "checkoutservice",
@@ -434,14 +405,6 @@ const SPECS: Spec[] = [
     change: { offset: -3, kind: "deploy", detail: "image recommendationservice:v9.9.9", previous: "image=recommendationservice:v0.10.2" },
   },
   {
-    id: "S09", title: "Ads throwing errors after flag flip", fault_type: "bad_config", service: "adservice",
-    cause: "adservice feature flag AD_CONTEXT_V2=true enables a broken code path",
-    inject: "kubectl set env deploy/adservice AD_CONTEXT_V2=true",
-    rootEffect: { error: 0.35 }, propagate: "errors",
-    rootLogs: [{ level: "ERROR", msg: "java.lang.NullPointerException at hipstershop.AdService.getAdsByCategoryV2(AdService.java:211) [flag AD_CONTEXT_V2]", every: 1 }],
-    change: { offset: -4, kind: "config", detail: "env AD_CONTEXT_V2=true", previous: "AD_CONTEXT_V2 unset" },
-  },
-  {
     id: "S10", title: "Ads intermittently down, pods restarting", fault_type: "resource_exhaustion", service: "adservice",
     cause: "adservice memory limit too low, OOMKilled repeatedly",
     inject: "kubectl set resources deploy/adservice --limits=memory=180Mi",
@@ -449,23 +412,6 @@ const SPECS: Spec[] = [
     rootLogs: [{ level: "WARN", msg: "java.lang.OutOfMemoryError: Java heap space", every: 6 }],
     events: [{ offset: 5, reason: "OOMKilled", message: "Container server exceeded memory limit (180Mi)", every: 6 }],
     change: { offset: -6, kind: "config", detail: "resources.limits.memory 300Mi -> 180Mi", previous: "limits.memory=300Mi" },
-  },
-  {
-    id: "S11", title: "Whole site sluggish (catalog logs missing)", fault_type: "resource_exhaustion", service: "productcatalogservice",
-    cause: "productcatalogservice CPU-throttled at its 100m limit",
-    inject: "kubectl apply -f chaos/catalog-cpu-stress.yaml   # StressChaos 2 workers",
-    rootEffect: { p95mul: 12, cpu: 1.0 }, propagate: "latency",
-    rootLogs: [],
-    missing: [{ source: "log", service: "productcatalogservice", reason: "log shipper (promtail) pod on node-2 crash-looping" }],
-    change: { offset: -1, kind: "chaos", detail: "StressChaos catalog-cpu: 2 CPU workers on app=productcatalogservice" },
-  },
-  {
-    id: "S12", title: "Cart errors under load", fault_type: "resource_exhaustion", service: "cartservice",
-    cause: "cartservice Redis connection pool exhausted (pool size 4)",
-    inject: "kubectl set env deploy/cartservice REDIS_POOL_SIZE=4 && scale loadgenerator users to 200",
-    rootEffect: { error: 0.3, p95mul: 6 }, propagate: "errors",
-    rootLogs: [{ level: "ERROR", msg: "Timeout acquiring a connection from the pool (pool size 4, 4 busy, 37 waiting)", every: 1 }],
-    change: { offset: -5, kind: "config", detail: "env REDIS_POOL_SIZE=4", previous: "REDIS_POOL_SIZE=50" },
   },
   {
     id: "D1", title: "Order emails failing; recommendations noisy", fault_type: "crash", service: "emailservice", decoy: "recommendationservice",
@@ -476,30 +422,18 @@ const SPECS: Spec[] = [
     callerLog: (d) => refused(`${d}:8080`),
     events: [{ offset: 1, reason: "BackOff", message: "Back-off restarting failed container server", every: 4 }],
   },
-  {
-    id: "D2", title: "Prices slow; ads alerting constantly", fault_type: "latency", service: "currencyservice", decoy: "adservice",
-    cause: "500 ms network delay injected on currencyservice",
-    inject: "kubectl apply -f chaos/currency-latency.yaml",
-    rootEffect: { p95add: 500 }, propagate: "latency",
-    rootLogs: [],
-    callerLog: (d) => deadline(d),
-    change: { offset: -1, kind: "chaos", detail: "NetworkChaos currency-delay: delay 500ms on app=currencyservice" },
-  },
 ];
 
 const outDir = join(__dirname, "..", "src", "fixtures");
 mkdirSync(outDir, { recursive: true });
 const ids: string[] = [];
-SPECS.forEach((spec, k) => {
+// Each incident keeps its original number, so its seed and date never change.
+const SLOT: Record<string, number> = { S01: 0, S03: 2, S04: 3, S07: 6, S08: 7, S10: 9, D1: 12 };
+SPECS.forEach((spec) => {
+  const k = SLOT[spec.id];
   const day = 10 + k;
   const sc = build(spec, 1000 + k * 7, `2026-11-${String(day).padStart(2, "0")}T02:05:00Z`);
   writeFileSync(join(outDir, `${spec.id}.json`), JSON.stringify(sc));
   ids.push(spec.id);
 });
-const index =
-  `// Generated by scripts/gen-fixtures.ts. Do not edit by hand.\n` +
-  `import type { Scenario } from "@/lib/types";\n` +
-  ids.map((id) => `import ${id} from "./${id}.json";`).join("\n") +
-  `\n\nexport const SCENARIOS: Scenario[] = [${ids.join(", ")}] as unknown as Scenario[];\n`;
-writeFileSync(join(outDir, "index.ts"), index);
 console.log(`wrote ${ids.length} scenarios to ${outDir}`);

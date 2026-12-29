@@ -214,11 +214,11 @@ async function runCase(name: string, fn: () => Promise<void> | void) {
     assert.equal(r03.passed, true);
     assert.equal(r03.inconclusive, true);
 
-    // S06: missing trace source -> inconclusive
-    const s06 = byId("S06").telemetry;
-    const r06 = runTest({ tool: "get_trace", args: { service: "shippingservice" }, claim: "trace check" }, s06, analyse(s06), new Ledger());
-    assert.equal(r06.passed, true);
-    assert.equal(r06.inconclusive, true);
+    // Missing trace source -> inconclusive
+    const gone = { ...structuredClone(s04), spans: [], missing: [{ source: "trace" as const, reason: "collector down" }] };
+    const rGone = runTest({ tool: "get_trace", args: { service: "redis-cart" }, claim: "trace check" }, gone, analyse(gone), new Ledger());
+    assert.equal(rGone.passed, true);
+    assert.equal(rGone.inconclusive, true);
   });
 
   await run("6. Privacy redaction: keys, tokens, emails, and cards stripped before Gemini", () => {
