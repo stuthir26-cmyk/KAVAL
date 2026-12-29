@@ -9,6 +9,7 @@ import Link from "next/link";
 import { History, SlidersHorizontal, ScanSearch, Activity, Bell, Boxes, Clock3, ShieldCheck, LoaderCircle } from "lucide-react";
 import IncidentInbox, { useIncidentInbox } from "./IncidentInbox";
 import CostBox from "./CostBox";
+import { beep, useIncidentBeeps } from "./beep";
 import Brand from "./Brand";
 import Account from "./Account";
 import ShareReplay from "./ShareReplay";
@@ -102,6 +103,7 @@ export default function Workspace() {
   const [busy, setBusy] = useState<string | null>(null);
   const [judgeMode, setJudgeMode] = useState(false);
   const live = useLive();
+  useIncidentBeeps(live.data);
   const inbox = useIncidentInbox();
   const { setMobileOpen } = inbox;
   const sheet = useRef<HTMLElement>(null);
@@ -227,6 +229,7 @@ export default function Workspace() {
         alert_text: alertText.trim() || undefined,
       });
       patch(id, { verdict, error: undefined });
+      beep();
       if (cases[id]?.judge || judgeGuess.current[id]) {
         fetch(`/api/scenarios/${id}`)
           .then((r) => r.json())

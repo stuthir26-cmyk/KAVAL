@@ -60,7 +60,7 @@ async function call<T>(url: string, body?: unknown): Promise<T> {
   return j;
 }
 
-/** Polls the live incident list every 2 s while the tab is visible. Off (one call) when live mode is off. */
+/** Polls the live incident list every 2 s, also in a background tab so its beeps still sound. Off (one call) when live mode is off. */
 export function useLive(): { data: LiveData | null; refresh: () => void } {
   const [data, setData] = useState<LiveData | null>(null);
   const refresh = useCallback(() => {
@@ -73,10 +73,21 @@ export function useLive(): { data: LiveData | null; refresh: () => void } {
   }, [refresh]);
   useEffect(() => {
     if (!data?.live) return;
-    const t = setInterval(() => {
-      if (!document.hidden) refresh();
-    }, 2000);
-    return () => clearInterval(t);
+    // Browsers slow page timers in a background tab to once a minute. A worker's timer keeps going.
+    let worker: Worker | null = null;
+    let t: ReturnType<typeof setInterval> | undefined;
+    try {
+      const src = URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),2000)"], { type: "text/javascript" }));
+      worker = new Worker(src);
+      URL.revokeObjectURL(src);
+      worker.onmessage = refresh;
+    } catch {
+      t = setInterval(refresh, 2000);
+    }
+    return () => {
+      worker?.terminate();
+      clearInterval(t);
+    };
   }, [data?.live, refresh]);
   return { data, refresh };
 }
