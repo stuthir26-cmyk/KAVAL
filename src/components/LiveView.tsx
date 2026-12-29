@@ -22,6 +22,7 @@ export interface Person {
 export interface LiveData {
   live: boolean;
   me: Person | null;
+  company?: string | null;
   problem?: string | null;
   incidents: Incident[];
   shop_url?: string | null;
@@ -86,7 +87,7 @@ export function LiveInbox({ data, selected, onSelect }: { data: LiveData | null;
   return (
     <section className="inbox-group live-group" aria-labelledby="inbox-live">
       <h3 id="inbox-live" className="t-label inbox-group-h">
-        <span className="live-dot" aria-hidden="true" /> Live · {data.me ? list.length : "sign in"}
+        <span className="live-dot" aria-hidden="true" /> Live · {data.me && data.company ? `${data.company} · ` : ""}{data.me ? list.length : "sign in"}
       </h3>
       {!data.me ? (
         <Link href="/login" className="btn btn-quiet">Sign in to see live incidents</Link>
@@ -274,7 +275,7 @@ export function LiveSheet({ id, data, refresh }: { id: string; data: LiveData; r
       <header className="case-head">
         <div className="case-title">
           <span className="t-label">
-            Incident {inc.id} · <b>Live</b> · from the shop&rsquo;s own alerts
+            Incident {inc.id} · <b>{data.company ?? "Live"}</b> · from the shop&rsquo;s own alerts
           </span>
           <h1 className="t-display">{inc.title || "Alert"}</h1>
           <p className="muted measure">
