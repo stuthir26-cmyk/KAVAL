@@ -726,7 +726,10 @@ export async function collectLiveTelemetry(
     // Changes from up to 30 minutes before the window, so a change just before it still counts.
     // Kaval's own approved fixes are left out, so the next investigation never suspects them,
     // but only after they have been used to see which changes are already reversed.
-    t.changes.push(...markSettled(recentChanges(startMs - 30 * 60 * 1000, endMs)).filter((c) => !c.by_kaval && t.services.includes(c.service)));
+    // Marking needs everything the watcher remembers: a list that starts with a rollback would
+    // take the bad release for the normal one, and refuse to undo it when it comes back.
+    const since = startMs - 30 * 60 * 1000;
+    t.changes.push(...markSettled(recentChanges(0, endMs)).filter((c) => Date.parse(c.ts) >= since && !c.by_kaval && t.services.includes(c.service)));
     t.changes_marked = true;
     t.events.push(...recentEvents(startMs, endMs).filter((e) => t.services.includes(e.service)));
     for (const svc of t.services) {

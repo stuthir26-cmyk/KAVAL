@@ -33,12 +33,13 @@ export function markSettled(changes: ChangeRecord[]): ChangeRecord[] {
     const s = settingOf(c);
     if (!s) continue;
     const id = `${c.service}/${s.key}`;
-    const path = paths.get(id) ?? [s.from];
+    // History that starts with Kaval's own fix starts with the good value; the old one was the fault.
+    const path = paths.get(id) ?? (c.by_kaval ? [] : [s.from]);
     const before = last.get(id);
     if (before) before.settled ??= "replaced";
     // The list can have gaps: Kaval's own fixes are left out of the evidence, and the watcher may
     // have been off. The old value says where the setting really was just before this change.
-    if (path[path.length - 1] !== s.from) {
+    if (path.length && path[path.length - 1] !== s.from) {
       const was = path.indexOf(s.from);
       if (was >= 0) path.length = was + 1;
       else path.push(s.from);

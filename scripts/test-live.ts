@@ -246,6 +246,9 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     const all = [image("2026-12-29T04:09:01Z", "v1", "frontrow", 13), image("2026-12-29T04:11:26Z", "frontrow", "v1", 14, true), image("2026-12-29T04:13:40Z", "v1", "fix", 15, true), image("2026-12-29T04:27:07Z", "fix", "frontrow", 16)];
     const shown = markSettled(all).filter((c) => !c.by_kaval);
     assert.equal(reversibleChange(shown, "seats", Date.parse("2026-12-29T04:27:13Z"), true)?.from_revision, 15);
+    // Older history can be gone, so that the list starts with Kaval's undo (real Atlas case, 34 minutes apart).
+    const late = markSettled([all[1], image("2026-12-29T04:37:16Z", "v1", "frontrow", 15)]).filter((c) => !c.by_kaval);
+    assert.equal(reversibleChange(late, "seats", Date.parse("2026-12-29T04:37:22Z"), true)?.from_revision, 14);
   });
 
   await run("Blips: a short disturbance that already ended does not hide the outage that is still going on", async () => {
@@ -439,7 +442,7 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     // Live collection hides Kaval's own fixes from the investigation, but they still count here.
     const shown = markSettled([copies(1, 1, 0), copies(3, 0, 1, true)]).filter((c) => !c.by_kaval);
     assert.equal(fix("payment", shown), null, "still settled after Kaval's own fix is hidden");
-    assert.match(readFileSync("src/lib/sources/live.ts", "utf8"), /markSettled\(recentChanges\(/, "live collection marks before it hides");
+    assert.match(readFileSync("src/lib/sources/live.ts", "utf8"), /markSettled\(recentChanges\(0, /, "live collection marks before it hides");
   });
 
   // ---- sign-in, alerts and the incident loop (steps 4 to 6)
