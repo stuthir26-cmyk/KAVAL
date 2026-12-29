@@ -2,6 +2,8 @@
 //
 //   npm run build && npm run kaval              every company in companies.json
 //   npm run kaval -- nightshift                 only that one
+//   npm run kaval -- --join <code>              the shops run on another laptop (shops.mjs prints the code)
+//   npm run kaval -- --join                     the same laptop as last time
 //
 // Everyone uses one address, and the access code decides which company they enter. Each company
 // has its own Kaval process: its own data, sign-ins and restricted cluster account
@@ -11,14 +13,31 @@ import { loadEnvConfig } from "@next/env";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import companies from "./companies.json";
 import { gateway, type Door } from "./gateway";
+import { ask, forward, parseCode, type Link } from "./link.mjs";
 
 type Id = keyof typeof companies;
 const APP = Number(process.env.KAVAL_APP_PORT || 3290);
 const HOME = resolve(process.env.KAVAL_HOME || ".kaval");
 const asked = process.argv.slice(2);
+let joinCode: string | null = null;
+const joinAt = asked.indexOf("--join");
+if (joinAt >= 0) {
+  const saved = join(HOME, "join.txt");
+  const given = asked[joinAt + 1];
+  asked.splice(joinAt, given ? 2 : 1);
+  joinCode = given ?? (existsSync(saved) ? readFileSync(saved, "utf8") : "");
+  if (!parseCode(joinCode)) {
+    console.error("That is not a join code. On the shops laptop run: npm run shops   Then copy the whole line it prints.");
+    process.exit(1);
+  }
+  mkdirSync(HOME, { recursive: true });
+  writeFileSync(saved, joinCode, { mode: 0o600 });
+}
+const link = joinCode ? parseCode(joinCode) : null;
 const unknown = asked.filter((id) => !Object.hasOwn(companies, id));
 if (unknown.length) {
   console.error(`Unknown company: ${unknown.join(", ")}. Choose from ${Object.keys(companies).join(", ")}.`);
@@ -31,6 +50,9 @@ if (!existsSync(".next/BUILD_ID")) {
   console.error("Build Kaval first: npm run build");
   process.exit(1);
 }
+
+const SANDBOX = "node:22-alpine";
+let dockerHere = false;
 
 const hex = (n: number) => randomBytes(n).toString("hex");
 const children = new Set<ChildProcess>();
@@ -51,7 +73,15 @@ interface PromAlert {
   activeAt: string;
 }
 
-function startCompany(id: Id): Door {
+/** What the shops laptop hands over for one company: a restricted sign-in, never the admin's. */
+interface Remote {
+  link: Link;
+  ca: string;
+  name: string;
+  token: string;
+}
+
+async function startCompany(id: Id, remote?: Remote): Promise<Door> {
   const { name, namespace, ports, shop } = companies[id];
   const CONTEXT = process.env.KAVAL_CONTEXT || companies[id].context;
   const PROM = ports.prometheus;
@@ -71,8 +101,16 @@ function startCompany(id: Id): Door {
   // A kubeconfig that holds only the restricted account, never this laptop's admin sign-in.
   const kubeconfig = join(home, "kubeconfig");
   const admin = (...args: string[]) => execFileSync("kubectl", ["--context", CONTEXT, ...args], { encoding: "utf8" });
-  const { cluster } = JSON.parse(admin("config", "view", "--raw", "--minify", "-o", "json")).clusters[0];
-  const token = admin("create", "token", "kaval", "-n", namespace, "--duration=24h").trim();
+  let cluster: object;
+  let token: string;
+  if (remote) {
+    const api = (await forward(remote.link, `${id}/cluster`, 0)).address() as AddressInfo;
+    cluster = { server: `https://127.0.0.1:${api.port}`, "certificate-authority-data": remote.ca, "tls-server-name": remote.name };
+    token = remote.token;
+  } else {
+    cluster = JSON.parse(admin("config", "view", "--raw", "--minify", "-o", "json")).clusters[0].cluster;
+    token = admin("create", "token", "kaval", "-n", namespace, "--duration=24h").trim();
+  }
   writeFileSync(
     kubeconfig,
     JSON.stringify({
@@ -96,7 +134,9 @@ function startCompany(id: Id): Door {
     KAVAL_STACK: id,
     KAVAL_NAMESPACE: namespace,
     KAVAL_POD_LOGS: "true",
-    KAVAL_CODE_FIX: "true",
+    KAVAL_CODE_FIX: String(!remote || dockerHere),
+    // The shops' own images are on the other laptop. The checks need only Node.
+    ...(remote ? { KAVAL_SHOPS_LINK: joinCode!, KAVAL_SANDBOX_IMAGE: SANDBOX } : {}),
     KAVAL_RELEASES_DIR: join(home, "releases"),
     KAVAL_SECRET: secret,
     KAVAL_WEBHOOK_TOKEN: webhook,
@@ -121,9 +161,12 @@ function startCompany(id: Id): Door {
       if (!stopping) setTimeout(() => tunnel(service, map), 2000);
     });
   }
-  tunnel("prometheus", `${PROM}:9090`);
-  tunnel("jaeger", `${ports.jaeger}:16686`);
-  tunnel(shop, `${ports.shop}:8080`);
+  if (remote) for (const name of ["prometheus", "jaeger", "shop"] as const) await forward(remote.link, `${id}/${name}`, ports[name]);
+  else {
+    tunnel("prometheus", `${PROM}:9090`);
+    tunnel("jaeger", `${ports.jaeger}:16686`);
+    tunnel(shop, `${ports.shop}:8080`);
+  }
 
   const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(ports.kaval)], { env, stdio: "inherit" });
   children.add(next);
@@ -169,10 +212,46 @@ function startCompany(id: Id): Door {
   return { id, port: ports.kaval, codes: env.KAVAL_ACCESS_CODES! };
 }
 
-const doors = chosen.map(startCompany);
-gateway(doors)
-  .on("error", (e) => {
-    console.error(`Could not open port ${APP}: ${e.message}`);
-    stop(1);
-  })
-  .listen(APP, "127.0.0.1", () => console.log(`\n Kaval          http://127.0.0.1:${APP}   (your access code decides the company)\n`));
+/** Signs in to the shops laptop, and keeps copies of the releases it ships so Kaval can read their code. */
+async function joinShops(link: Link): Promise<Partial<Record<Id, Remote>>> {
+  const got = (await ask(link, "GET", "/setup")) as { time: number; companies: Record<Id, Omit<Remote, "link">> };
+  const skew = Math.round((Date.now() - got.time) / 1000);
+  if (Math.abs(skew) > 5) console.warn(` WARNING: the two laptops' clocks differ by ${Math.abs(skew)} s. Turn on automatic time on both, or Kaval will look at the wrong minutes.`);
+  try {
+    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 15000 });
+    dockerHere = true;
+    const pull = spawn("docker", ["pull", "-q", SANDBOX], { stdio: "ignore" });
+    pull.on("exit", (code) => code && console.warn(` WARNING: could not download ${SANDBOX}, so Gemini's patches cannot be checked.`));
+  } catch {
+    console.warn(" Docker is not running on this laptop, so Gemini will not write code patches. Everything else works.");
+  }
+  const sync = async () => {
+    const list = (await ask(link, "GET", "/releases").catch(() => [])) as { company: Id; tag: string; source: string; notes: string }[];
+    for (const r of list) {
+      if (!chosen.includes(r.company) || !/^[a-z]+-[0-9a-f]{8}$/.test(r.tag)) continue;
+      const dir = join(HOME, r.company, "releases", r.tag);
+      if (existsSync(join(dir, companies[r.company].patch.file))) continue;
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "notes.txt"), r.notes);
+      writeFileSync(join(dir, companies[r.company].patch.file), r.source);
+    }
+    setTimeout(sync, 5000);
+  };
+  void sync();
+  return Object.fromEntries(chosen.map((id) => [id, { link, ...got.companies[id] }]));
+}
+
+async function main() {
+  const remotes = link ? await joinShops(link) : {};
+  const doors = await Promise.all(chosen.map((id) => startCompany(id, remotes[id])));
+  gateway(doors)
+    .on("error", (e) => {
+      console.error(`Could not open port ${APP}: ${e.message}`);
+      stop(1);
+    })
+    .listen(APP, "127.0.0.1", () => console.log(`\n Kaval          http://127.0.0.1:${APP}   (your access code decides the company)\n`));
+}
+main().catch((e) => {
+  console.error((e as Error).message);
+  stop(1);
+});

@@ -111,7 +111,7 @@ async function sandbox(dir: string, args: string[]): Promise<{ ok: boolean; outp
   const limits = ["--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1000", "--memory", "128m", "--pids-limit", "64", "--cpus", "1"];
   const clean = (s: string) => redact(s).trim().slice(-1500);
   try {
-    const r = await run("docker", ["run", "--rm", "--name", name, ...limits, "-v", `${dir}:/work:ro`, "-w", "/work", target().base, "timeout", "15", "node", ...args], { timeout: 40000, encoding: "utf8" });
+    const r = await run("docker", ["run", "--rm", "--name", name, ...limits, "-v", `${dir}:/work:ro`, "-w", "/work", process.env.KAVAL_SANDBOX_IMAGE || target().base, "timeout", "15", "node", ...args], { timeout: 40000, encoding: "utf8" });
     return { ok: true, output: clean(r.stdout + r.stderr) };
   } catch (e) {
     const x = e as { code?: number | string; stdout?: string; stderr?: string; message: string };

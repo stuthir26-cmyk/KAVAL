@@ -1,22 +1,52 @@
-# Two companies on Kubernetes, one Kaval
+# Two shops on Kubernetes, one Kaval
 
-Kaval runs on the laptop, outside the cluster. Atlas Travel and Night Shift run inside it, each in its own namespace with its own Prometheus and Jaeger. Everything is fictional: customers, cards, policies and tickets.
+Atlas Travel and Night Shift run on Kubernetes, each in its own namespace with its own Prometheus and Jaeger. Kaval runs outside the cluster, on another laptop or on the same one. Everything is fictional: customers, cards, policies and tickets.
 
-## Start
+## Start with two laptops
+
+Both need Node 24, this repo and `npm install`, and must be on the same network.
+
+**Shops laptop** (also needs Docker, kind and kubectl):
 
 ```bash
-npm run nightshift:up      # first time only: builds Night Shift and puts it on the cluster
-npm run build
-npm run kaval              # both companies; "npm run kaval -- nightshift" for one
+npm run shops:up           # first time only: creates the cluster and puts both shops on it
+npm run shops              # leave it running; it prints the command for the other laptop
 ```
+
+**Kaval laptop** (also needs kubectl, `GEMINI_API_KEY` in `.env.local`, and Docker for code patches):
+
+```bash
+npm run build
+npm run kaval -- --join <code from the shops laptop>
+```
+
+After that, `npm run kaval -- --join` uses the same code again. A new wifi usually means a new address, so copy the command again.
+
+- **Cannot reach the shops laptop?** Allow Node through its firewall when asked (port 4400). Venue wifi often blocks laptops from each other, so use a phone hotspot.
+- **Clocks:** both laptops need automatic time. Kaval warns if they differ.
+- **Safety:** only port 4400 is open, encrypted with the key in the code. Prometheus, Jaeger and the cluster's admin sign-in stay on the shops laptop. Anyone with the code gets what Kaval gets, so do not show it on a projector. To cancel it, delete `.kaval/link.key` on the shops laptop and start again.
+- The fault scripts below run on the **shops laptop**.
+
+## Start with one laptop
+
+```bash
+npm run shops:up           # first time only
+npm run build
+npm run kaval              # both shops; "npm run kaval -- nightshift" for one
+```
+
+## Addresses
+
+They are the same on both laptops, and open only to the laptop itself.
 
 | | Atlas Travel | Night Shift |
 |---|---|---|
 | Shop | http://127.0.0.1:8088 | http://127.0.0.1:8089 |
-| Traces | http://127.0.0.1:16686 | http://127.0.0.1:16687 |
-| Access codes | `.kaval/atlas/access.txt` | `.kaval/nightshift/access.txt` |
+| Prometheus | http://127.0.0.1:9390 | http://127.0.0.1:9391 |
+| Traces (Jaeger) | http://127.0.0.1:16686 | http://127.0.0.1:16687 |
+| Access codes, on the Kaval laptop | `.kaval/atlas/access.txt` | `.kaval/nightshift/access.txt` |
 
-Kaval is at http://127.0.0.1:3290 for everyone. The access code decides which company opens. Each company has its own Kaval process, data and restricted cluster account, so one cannot see the other.
+Kaval is at http://127.0.0.1:3290 on its own laptop. It beeps when an incident is created, gets its verdict or recovers. Click once on the page after opening it, because browsers block sound until then. The access code decides which company opens. Each company has its own Kaval process, data and restricted cluster account, so one cannot see the other.
 
 ## Break something
 

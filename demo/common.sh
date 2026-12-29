@@ -31,5 +31,5 @@ broken() {
   echo "BROKEN: $1"
   echo "Customer sees: $2"
   echo "Shop:  $3"
-  echo "Kaval: http://127.0.0.1:3290  (alert in about 45 s, verdict in about 1 min 40 s)"
+  echo "Kaval: http://127.0.0.1:3290 on the laptop running it  (alert in about 45 s, verdict in about 1 min 40 s)"
 }
