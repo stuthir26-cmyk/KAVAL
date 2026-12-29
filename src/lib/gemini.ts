@@ -1,6 +1,7 @@
 // Gemini client with bounded retries, a hard timeout and a clear failure state.
 // The API key is read server-side only (GEMINI_API_KEY). It never reaches the browser.
 
+import type { CallCost } from "./types";
 import { GoogleGenAI, ApiError, type Content, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
 
 export const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
@@ -24,13 +25,28 @@ export interface Usage {
   output_tokens: number;
   calls: number;
   retries: number;
+  /** One entry per answered call, in order. */
+  log: CallCost[];
 }
-export const newUsage = (): Usage => ({ prompt_tokens: 0, output_tokens: 0, calls: 0, retries: 0 });
-export const costUsd = (u: Usage) => {
-  const priceIn = Number(process.env.GEMINI_PRICE_IN_PER_M ?? 1.5); // USD per 1M input tokens (estimate)
-  const priceOut = Number(process.env.GEMINI_PRICE_OUT_PER_M ?? 9);
-  return +((u.prompt_tokens * priceIn + u.output_tokens * priceOut) / 1e6).toFixed(5);
+export const newUsage = (): Usage => ({ prompt_tokens: 0, output_tokens: 0, calls: 0, retries: 0, log: [] });
+
+/** Paid-tier standard price, USD per 1M tokens: [input, output including thinking]. Checked 29 Dec 2026. */
+const PRICES: Record<string, [number, number]> = {
+  "gemini-3.5-flash": [1.5, 9],
+  "gemini-3.5-flash-lite": [0.3, 2.5],
 };
+/** For a model missing from the table, the GEMINI_PRICE_* settings decide. */
+function priceOf(model: string): [number, number] {
+  return PRICES[model] ?? [Number(process.env.GEMINI_PRICE_IN_PER_M || 1.5), Number(process.env.GEMINI_PRICE_OUT_PER_M || 9)];
+}
+const callUsd = (c: { prompt_tokens: number; output_tokens: number }, model: string) => {
+  const [priceIn, priceOut] = priceOf(model);
+  return (c.prompt_tokens * priceIn + c.output_tokens * priceOut) / 1e6;
+};
+/** Rupees per US dollar. About 93 in late December 2026. */
+export const inrPerUsd = () => Number(process.env.USD_TO_INR) || 93;
+export const costUsd = (u: Usage, model = getDefaultModel()) => +callUsd(u, model).toFixed(5);
+export const costInr = (u: Usage) => +u.log.reduce((sum, c) => sum + c.inr, 0).toFixed(4);
 
 export function geminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
@@ -75,7 +91,10 @@ export async function generate(contents: Content[] | string, config: GenerateCon
         const res = await getClient().models.generateContent({ model, contents, config: { temperature: 0.2, ...config, abortSignal: ac.signal } });
         o.usage.calls++;
         o.usage.prompt_tokens += res.usageMetadata?.promptTokenCount ?? 0;
-        o.usage.output_tokens += (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
+        const out = (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
+        o.usage.output_tokens += out;
+        const call = { prompt_tokens: res.usageMetadata?.promptTokenCount ?? 0, output_tokens: out };
+        o.usage.log.push({ ...call, inr: +(callUsd(call, model) * inrPerUsd()).toFixed(4) });
         return res;
       } finally {
         clearTimeout(timer);

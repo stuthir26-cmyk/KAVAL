@@ -12,6 +12,7 @@ import type { Verdict } from "@/lib/types";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import CodeFixPanel from "./CodeFixPanel";
+import CostBox from "./CostBox";
 
 const ServiceMap = dynamic(() => import("./ServiceMap"));
 
@@ -334,6 +335,7 @@ export function LiveSheet({ id, data, refresh }: { id: string; data: LiveData; r
               ))}
             </ul>
           )}
+          {verdict && <CostBox stats={verdict.stats} model={verdict.model} />}
         </section>
       )}
 

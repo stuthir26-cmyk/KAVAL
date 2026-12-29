@@ -196,6 +196,9 @@ export interface Verdict {
     citation_validity: number; // 0..1
     elapsed_ms: number;
     est_cost_usd: number;
+    /** Estimated bill in rupees, in total and for each API call. Missing on older saved verdicts. */
+    est_cost_inr?: number;
+    api_calls?: CallCost[];
   };
   created_at: string;
 }
@@ -210,4 +213,11 @@ export interface AuditEntry {
   /** For diagnosis decisions: the service the engineer settled on. */
   service?: string;
   scenario_id?: string;
+}
+
+/** One answered Gemini call and its estimated price in rupees. */
+export interface CallCost {
+  prompt_tokens: number;
+  output_tokens: number;
+  inr: number;
 }

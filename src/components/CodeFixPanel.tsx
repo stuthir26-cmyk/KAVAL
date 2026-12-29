@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import type { CodeFix } from "@/lib/live/codefix";
+import { rupees } from "./CostBox";
 
 const WORDS: Record<CodeFix["state"], string> = {
   writing: "Gemini is writing a patch",
@@ -97,7 +98,7 @@ export default function CodeFixPanel({ id, recovered, approver }: { id: string; 
         ))}
       </ol>
       <p className="t-small muted">
-        {fix.model}, attempt {fix.attempts}. Tests ran in a container with no network. Kaval ships only the exact code that passed.
+        {fix.model}, attempt {fix.attempts}.{fix.usage?.log?.length ? ` This patch cost about ${rupees(fix.usage.log.reduce((n, c) => n + c.inr, 0))} on top of the investigation.` : ""} Tests ran in a container with no network. Kaval ships only the exact code that passed.
       </p>
     </section>
   );

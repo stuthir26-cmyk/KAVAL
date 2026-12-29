@@ -1070,6 +1070,34 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+.cost-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.cost-box b {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.cost-box ol {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.cost-box li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s4);
+}
+
 /* ---------- evidence panel (moment 2) */
 .panel-tabs {
   position: sticky;

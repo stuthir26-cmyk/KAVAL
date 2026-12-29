@@ -150,7 +150,7 @@ See [docs/scenarios.md](docs/scenarios.md). There are 6 faults across 4 types (c
   - Kaval will not offer to reverse an old or already corrected change, but its explanation can still mention one.
   - The investigate and audit routes do not require sign-in in live mode.
 - The audit log and history go to Upstash Redis when `KV_REST_API_URL` and `KV_REST_API_TOKEN` are set (Vercel → Storage → Upstash for Redis adds them). Without them they are files under `.kaval/` locally, or temporary per-instance `/tmp` on Vercel, and the browser keeps its own copy.
-- The cost column is an estimate from the per-token prices you set.
+- The cost box is an estimate in rupees, from Google's paid prices (`src/lib/gemini.ts`) and `USD_TO_INR`. It leaves out calls that failed, and the free tier bills nothing.
 - Free-tier Gemini requests may be used by Google, so only synthetic or team-generated telemetry should be sent. Kaval redacts keys, tokens, emails and card numbers first (`src/lib/redact.ts`).
 
 ## Safety

@@ -8,6 +8,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { History, SlidersHorizontal, ScanSearch, Activity, Bell, Boxes, Clock3, ShieldCheck, LoaderCircle } from "lucide-react";
 import IncidentInbox, { useIncidentInbox } from "./IncidentInbox";
+import CostBox from "./CostBox";
 import Brand from "./Brand";
 import Account from "./Account";
 import ShareReplay from "./ShareReplay";
@@ -814,7 +815,9 @@ export default function Workspace() {
 
                     <SlackPreviewBox key={`sl-${v.investigation_id}`} v={v} />
 
-                    <section className="stats" aria-label="Investigation cost and effort">
+                    <CostBox stats={v.stats} model={v.model} />
+
+                    <section className="stats" aria-label="Investigation effort">
                       <Stat label="Alerts in" value={`${v.stats.alerts_in}`} sub={`grouped into ${v.stats.incidents_out} incident`} />
                       <Stat
                         label="Gemini read"
@@ -831,7 +834,6 @@ export default function Workspace() {
                         value={(v.stats.prompt_tokens + v.stats.output_tokens).toLocaleString("en-US")}
                         sub={`${v.stats.gemini_calls} calls, ${v.stats.retries} retries`}
                       />
-                      <Stat label="Est. cost" value={`$${v.stats.est_cost_usd.toFixed(4)}`} sub={v.model ?? "no AI"} />
                       <Stat label="Time" value={`${(v.stats.elapsed_ms / 1000).toFixed(1)}s`} sub="alert to verdict" />
                     </section>
                     {v.mode === "gemini" && (
