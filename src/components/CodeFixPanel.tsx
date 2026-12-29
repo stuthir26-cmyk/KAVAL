@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import type { CodeFix } from "@/lib/live/codefix";
 import { rupees } from "./CostBox";
+import Diff from "./Diff";
 
 const WORDS: Record<CodeFix["state"], string> = {
   writing: "Gemini is writing a patch",
@@ -49,20 +50,20 @@ export default function CodeFixPanel({ id, recovered, approver }: { id: string; 
   };
 
   return (
-    <section className="live-block live-fix" aria-labelledby="live-code">
-      <h2 id="live-code" className="t-label">
-        Code fix, written by Gemini
-      </h2>
-      <p role="status">
-        <b>{WORDS[fix.state]}.</b> {fix.explanation}
+    <section className="live-panel live-fix" aria-labelledby="live-code">
+      <h2 id="live-code">Code fix, written by Gemini</h2>
+      <p role="status" className="live-lead">
+        {WORDS[fix.state]}
       </p>
+      {fix.explanation && <p>{fix.explanation}</p>}
       {fix.error && <p className="live-note bad">{fix.error}</p>}
-      {fix.diff && <pre className="diff mono">{fix.diff}</pre>}
+      {fix.diff && <Diff text={fix.diff} />}
       {fix.checks.length > 0 && (
         <ul className="live-hyps">
           {fix.checks.map((c) => (
             <li key={c.name}>
-              <span className={`state ${c.ok ? "survives" : "out"}`}>{c.ok ? "Passed" : "Failed"}</span> {c.name}
+              <span className={`state ${c.ok ? "survives" : "out"}`}>{c.ok ? "Passed" : "Failed"}</span>
+              <p>{c.name}</p>
             </li>
           ))}
         </ul>
@@ -90,15 +91,20 @@ export default function CodeFixPanel({ id, recovered, approver }: { id: string; 
           {err}
         </p>
       )}
-      <ol className="live-log">
-        {fix.log.map((l, i) => (
-          <li key={i}>
-            <span className="mono muted">{new Date(l.ts).toLocaleTimeString([], { hour12: false })}</span> {l.text}
-          </li>
-        ))}
-      </ol>
+      <details>
+        <summary>How the patch was made</summary>
+        <ol className="live-log">
+          {fix.log.map((l, i) => (
+            <li key={i}>
+              <span className="mono muted">{new Date(l.ts).toLocaleTimeString([], { hour12: false })}</span>
+              <span>{l.text}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
       <p className="t-small muted">
-        {fix.model}, attempt {fix.attempts}.{fix.usage?.log?.length ? ` This patch cost about ${rupees(fix.usage.log.reduce((n, c) => n + c.inr, 0))} on top of the investigation.` : ""} Tests ran in a container with no network. Kaval ships only the exact code that passed.
+        {fix.model}, attempt {fix.attempts}.{fix.usage?.log?.length ? ` This patch cost about ${rupees(fix.usage.log.reduce((n, c) => n + c.inr, 0))} on top of the investigation.` : ""} Tests ran in a container with no
+        network. Kaval ships only the exact code that passed.
       </p>
     </section>
   );

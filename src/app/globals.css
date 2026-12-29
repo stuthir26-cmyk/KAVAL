@@ -1656,9 +1656,10 @@ textarea {
 }
 
 .live-case {
-  display: grid;
-  gap: var(--s8);
-  max-width: 880px;
+  container: live-case / inline-size;
+}
+.app .live-case {
+  gap: var(--s6);
 }
 .live-status {
   margin: 0 0 var(--s3);
@@ -1711,18 +1712,89 @@ textarea {
 .live-strip .step.todo .step-label {
   color: var(--ink-muted);
 }
-.live-block {
+/* Error rate, service map, verdict, fix, then the rest. One column until there is room for two. */
+.live-top,
+.live-pair {
   display: grid;
-  gap: var(--s3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
 }
-.live-block h2 {
-  margin: 0;
+.live-map {
+  min-width: 0;
 }
-.live-verdict {
-  margin: 0;
-  max-width: 65ch;
-  font-size: 16px;
-  line-height: 24px;
+.live-panel,
+.live-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  align-content: start;
+  min-width: 0;
+}
+.live-panel {
+  padding: var(--s5) var(--s6) var(--s6);
+  border: 1px solid #2c2e34;
+  border-radius: 14px;
+  background: var(--surface);
+}
+.live-section {
+  padding: var(--s3) 0;
+}
+.live-panel h2,
+.live-section h2 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.live-panel p,
+.live-section p {
+  max-width: 70ch;
+}
+.live-lead {
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.live-panel summary {
+  display: list-item;
+  padding: var(--s2) 0;
+  font-size: 14px;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.live-panel summary:hover {
+  color: var(--ink);
+}
+.live-jump {
+  margin-left: var(--s4);
+  text-decoration: none;
+}
+#live-fix {
+  scroll-margin-top: calc(var(--header-h) + var(--s6));
+}
+@container live-case (min-width: 860px) {
+  /* The code patch sits beside the undo. With no patch, the undo takes the full width. */
+  .live-pair {
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  }
+  .live-more {
+    gap: var(--s10);
+  }
+}
+@container live-case (min-width: 960px) {
+  .live-top:not(.solo) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    grid-template-rows: auto 1fr;
+  }
+  .live-top:not(.solo) > :not(.live-map) {
+    grid-column: 1;
+  }
+  .live-top:not(.solo) > .live-map {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
 }
 .live-hyps,
 .live-ev,
@@ -1734,13 +1806,38 @@ textarea {
   list-style: none;
   max-width: 65ch;
 }
+.live-hyps {
+  gap: var(--s4);
+}
+.live-hyps li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--s3);
+  align-items: start;
+}
+.live-hyps .state {
+  justify-self: start;
+  white-space: nowrap;
+}
 .live-hyps .strike-text {
   text-decoration: line-through;
   text-decoration-color: var(--red);
   color: var(--ink-muted);
 }
+.live-ev li,
+.live-log li {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: var(--s3);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.live-log .mono {
+  font-size: 14px;
+}
 .live-ev li {
-  line-height: 24px;
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
 }
 .live-ev .tag {
   cursor: default;
@@ -1762,10 +1859,27 @@ textarea {
 }
 .live-fix .diff {
   margin: 0;
-  font-size: 13px;
-  line-height: 20px;
+  padding: var(--s3) 0;
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 22px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.live-fix .diff span {
+  display: block;
+  padding: 0 var(--s4);
+}
+.live-fix .diff .ctx {
   color: var(--ink-muted);
+}
+.live-fix .diff .add {
+  background: var(--green-bg);
+}
+.live-fix .diff .del {
+  background: var(--red-bg);
+  text-decoration: none;
 }
 .live-approve {
   display: flex;
@@ -1798,14 +1912,9 @@ textarea {
   border-left-color: var(--green);
   background: var(--green-bg);
 }
-.live-chart {
-  margin: 0;
-  display: grid;
-  gap: var(--s2);
-}
 .live-chart svg {
   width: 100%;
-  max-width: 560px;
+  max-width: 720px;
   height: auto;
   overflow: visible;
 }
@@ -1852,8 +1961,9 @@ textarea {
   color: var(--red);
 }
 .live-log li {
-  font-size: 14px;
-  line-height: 20px;
+  grid-template-columns: 72px minmax(0, 1fr);
+  font-size: 15px;
+  line-height: 24px;
 }
 .live-foot {
   display: flex;
@@ -1864,6 +1974,23 @@ textarea {
   .live-approve .btn-xl {
     width: 100%;
   }
+  #live-sheet:has(.live-sticky) {
+    padding-bottom: 170px;
+  }
+  .live-chart .lbl,
+  .live-chart .val {
+    font-size: 18px;
+  }
+  /* The bar at the bottom already leads to the fix. */
+  .live-jump {
+    display: none;
+  }
+  .live-strip .step {
+    padding-inline: var(--s2);
+  }
+  .live-strip .step-label {
+    font-size: 13px;
+  }
   .live-strip {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -1871,19 +1998,15 @@ textarea {
 .live-sticky {
   display: none;
 }
-.live-fix p {
-  max-width: 65ch;
-}
 @media (max-width: 799px) {
   /* On a phone the approval is always one thumb away. */
   .live-sticky {
-    position: sticky;
-    bottom: 0;
+    position: fixed;
+    inset: auto 0 0;
     z-index: 5;
     display: grid;
     gap: var(--s2);
     padding: var(--s3) var(--s4) var(--s4);
-    margin: 0 calc(-1 * var(--s4));
     border-top: 1px solid var(--line-strong);
     background: var(--raised);
   }
