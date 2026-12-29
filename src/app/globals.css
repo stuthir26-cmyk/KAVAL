@@ -1071,6 +1071,9 @@ textarea {
 }
 
 .cost-box {
+  justify-self: start;
+  width: 100%;
+  max-width: 440px;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
