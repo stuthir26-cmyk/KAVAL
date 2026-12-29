@@ -15,6 +15,9 @@ One user: the on-call SRE at a mid-size company running 30 to 80 microservices o
 
 ## How it works
 
+
+
+
 ```
 alert ─► collect 15-min window ─► who-broke-first ranking (code) ─► evidence ledger E-01…
       ─► Gemini: 3–5 hypotheses, each with a falsification test
