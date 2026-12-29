@@ -1,0 +1,284 @@
+# Night Shift, a fictional ticket seller. Set up with: npm run nightshift:up
+# The website customers open.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boxoffice
+  namespace: nightshift
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: boxoffice
+  template:
+    metadata:
+      labels:
+        app: boxoffice
+    spec:
+      containers:
+        - name: boxoffice
+          image: nightshift:v1
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: boxoffice }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
+            - { name: SEATS_URL, value: "http://seats:8080" }
+            - { name: BOOKING_URL, value: "http://booking:8080/v1/confirm" }
+            - name: SHOP_TOKEN
+              valueFrom:
+                secretKeyRef: { name: nightshift-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boxoffice
+  namespace: nightshift
+spec:
+  selector:
+    app: boxoffice
+  ports:
+    - port: 8080
+---
+# Holds seats and sells them. holds.mjs decides how long a hold lasts.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seats
+  namespace: nightshift
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: seats
+  template:
+    metadata:
+      labels:
+        app: seats
+    spec:
+      containers:
+        - name: seats
+          image: nightshift:v1
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: seats }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
+            - { name: DB_HOST, value: database }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: nightshift-secrets, key: db-password }
+            - name: SHOP_TOKEN
+              valueFrom:
+                secretKeyRef: { name: nightshift-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seats
+  namespace: nightshift
+spec:
+  selector:
+    app: seats
+  ports:
+    - port: 8080
+---
+# Turns a held seat into a paid ticket.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking
+  namespace: nightshift
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: booking
+  template:
+    metadata:
+      labels:
+        app: booking
+    spec:
+      containers:
+        - name: booking
+          image: nightshift:v1
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: booking }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
+            - { name: SEATS_URL, value: "http://seats:8080" }
+            - { name: PAYMENT_URL, value: "http://payment:8080/v1/charge" }
+            - { name: TICKETS_URL, value: "http://tickets:8080/v1/issue" }
+            - name: SHOP_TOKEN
+              valueFrom:
+                secretKeyRef: { name: nightshift-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking
+  namespace: nightshift
+spec:
+  selector:
+    app: booking
+  ports:
+    - port: 8080
+---
+# Charges the test card.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: nightshift
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment
+  template:
+    metadata:
+      labels:
+        app: payment
+    spec:
+      containers:
+        - name: payment
+          image: nightshift:v1
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: payment }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
+            - name: SHOP_TOKEN
+              valueFrom:
+                secretKeyRef: { name: nightshift-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: nightshift
+spec:
+  selector:
+    app: payment
+  ports:
+    - port: 8080
+---
+# Issues and stores tickets.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tickets
+  namespace: nightshift
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tickets
+  template:
+    metadata:
+      labels:
+        app: tickets
+    spec:
+      containers:
+        - name: tickets
+          image: nightshift:v1
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: tickets }
+            - { name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
+            - { name: DB_HOST, value: database }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: nightshift-secrets, key: db-password }
+            - name: SHOP_TOKEN
+              valueFrom:
+                secretKeyRef: { name: nightshift-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tickets
+  namespace: nightshift
+spec:
+  selector:
+    app: tickets
+  ports:
+    - port: 8080
+---
+# A pretend customer every second, at a rehearsal event that never takes real seats.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic
+  namespace: nightshift
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic
+  template:
+    metadata:
+      labels:
+        app: traffic
+    spec:
+      containers:
+        - name: traffic
+          image: nightshift:v1
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: ROLE, value: traffic }
+            - { name: BOXOFFICE_URL, value: "http://boxoffice:8080" }
+            - name: SHOP_TOKEN
+              valueFrom:
+                secretKeyRef: { name: nightshift-secrets, key: token }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          resources:
+            requests:
+              memory: 48Mi
+            limits:
+              memory: 128Mi

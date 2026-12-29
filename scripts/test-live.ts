@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { ATLAS_CALLS, collectLiveTelemetry, OTEL_SERVICES, parsePodLog, parseOpenSearchHit, promBatchQueries, splitByService, matchService, jaegerSpans } from "../src/lib/sources/live";
+import { ATLAS_CALLS, NIGHTSHIFT_CALLS, collectLiveTelemetry, OTEL_SERVICES, parsePodLog, parseOpenSearchHit, promBatchQueries, splitByService, matchService, jaegerSpans } from "../src/lib/sources/live";
 import { serviceOfObject } from "../src/lib/live/k8s";
 import { diffSnaps, podEvents, snapOf, type DeploySnap } from "../src/lib/live/watcher";
 import { investigate } from "../src/lib/investigate";
@@ -15,7 +15,7 @@ import { checkPolicy, proposeAction } from "../src/lib/actions";
 import { analyse, rankSuspects } from "../src/lib/analysis";
 import { markSettled, reversibleChange } from "../src/lib/changes";
 import { Ledger } from "../src/lib/ledger";
-import { runTest } from "../src/lib/tools";
+import { runTest, safePattern } from "../src/lib/tools";
 import { rejectCode, releaseOf, testsFailed, testsPassed } from "../src/lib/live/codefix";
 import type { ChangeRecord, ProposedAction, Telemetry } from "../src/lib/types";
 
@@ -187,15 +187,17 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.deepEqual([...m.keys()], ["cart"]);
   });
 
-  await run("Atlas: Kaval's service map matches the addresses in the manifests", async () => {
-    const yaml = ["services", "payment"].map((f) => readFileSync(`deploy/atlas/${f}.yaml`, "utf8")).join("\n---\n");
-    const calls: Record<string, string[]> = { database: [] };
-    for (const doc of yaml.split("\n---\n").filter((d) => d.includes("kind: Deployment"))) {
-      const name = doc.match(/\n {2}name: (\S+)/)![1];
-      if (name !== "traffic") calls[name] = [...doc.matchAll(/_URL, value: "http:\/\/([a-z]+):/g)].map((m) => m[1]).concat(doc.includes("DB_HOST") ? ["database"] : []);
+  await run("Atlas and Night Shift: Kaval's service map matches the addresses in the manifests", async () => {
+    for (const [files, expected] of [[["atlas/services", "atlas/payment"], ATLAS_CALLS], [["nightshift/services"], NIGHTSHIFT_CALLS]] as const) {
+      const yaml = files.map((f) => readFileSync(`deploy/${f}.yaml`, "utf8")).join("\n---\n");
+      const calls: Record<string, string[]> = { database: [] };
+      for (const doc of yaml.split("\n---\n").filter((d) => d.includes("kind: Deployment"))) {
+        const name = doc.match(/\n {2}name: (\S+)/)![1];
+        if (name !== "traffic") calls[name] = [...doc.matchAll(/_URL, value: "http:\/\/([a-z]+):/g)].map((m) => m[1]).concat(doc.includes("DB_HOST") ? ["database"] : []);
+      }
+      const sorted = (g: Record<string, string[]>) => Object.fromEntries(Object.keys(g).sort().map((k) => [k, [...g[k]].sort()]));
+      assert.deepEqual(sorted(calls), sorted(expected));
     }
-    const sorted = (g: Record<string, string[]>) => Object.fromEntries(Object.keys(g).sort().map((k) => [k, [...g[k]].sort()]));
-    assert.deepEqual(sorted(calls), sorted(ATLAS_CALLS));
   });
 
   await run("Back-to-back outages: an earlier outage in the window neither hides nor replaces the new one", async () => {
@@ -238,6 +240,43 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
   });
 
+  await run("Near-ties: traces decide when a victim's metrics cross the limit one reading before the cause", async () => {
+    // Seen on Night Shift: all of booking's requests fail, but only half of seats', so booking looked first.
+    const rates = { booking: [0.2, 0.49, 0.76, 1], seats: [0.004, 0.2, 0.35, 0.49] };
+    const start = Date.parse("2026-12-29T01:20:20Z");
+    const at = (i: number) => new Date(start + i * 15000).toISOString();
+    const make = (childFails: boolean): Telemetry => ({
+      start: at(0), step_s: 15, points: 40, services: ["booking", "seats"], topology: { booking: ["seats"], seats: [] },
+      metrics: Object.fromEntries(Object.entries(rates).map(([s, tail]) => [s, { error_rate: [...Array(36).fill(0), ...tail] }])),
+      logs: [], events: [], changes: [], alerts: [], missing: [],
+      spans: [37, 38].flatMap((i) => [
+        { trace_id: "t" + i, span_id: "b" + i, service: "booking", op: "confirm", ts: at(i), duration_ms: 3, status: "ERROR" as const },
+        { trace_id: "t" + i, span_id: "s" + i, parent: "b" + i, service: "seats", op: "check", ts: at(i), duration_ms: 1, status: childFails ? ("ERROR" as const) : ("OK" as const) },
+      ]),
+    });
+    const first = (t: Telemetry, service: string) => runTest({ tool: "onset_order", args: { service }, claim: "" }, t, analyse(t), new Ledger());
+    const t = make(true);
+    assert.ok(analyse(t).firstOnset.booking!.index < analyse(t).firstOnset.seats!.index, "the metrics alone point at booking");
+    assert.equal(first(t, "booking").passed, false);
+    assert.match(first(t, "booking").finding, /2 of 2 failed booking requests .* failed inside seats/);
+    assert.equal(first(t, "seats").passed, true);
+    assert.equal(first(make(false), "booking").passed, true, "without trace proof the metrics stand");
+  });
+
+  await run("Log patterns: a gap between words works, and everything else stays literal and fast", async () => {
+    // Real case: this pattern ruled out the right cause, because "*" was dropped and "." made literal.
+    const line = "Hold HOLD-1142FC45 on seat D9 ended 0.3 s after it started; customers are promised at least 60 s";
+    for (const p of ["Hold.*ended", "hold .+ ended", "Hold .*? ended", ".*Hold.*ended.*", "refused|Hold.*ended", "seat\\s+D9", "seat \\w+ ended"]) assert.ok(safePattern(p)!.test(line), p);
+    for (const p of ["Hold.*refused", "ended.*Hold", "Hold. ended"]) assert.ok(!safePattern(p)!.test(line), p);
+    // Patterns without a gap mean exactly what they did before.
+    assert.equal(safePattern("timeout|refused")!.source, "timeout|refused");
+    assert.equal(safePattern("v1.2 failed")!.source, "v1\\.2 failed");
+    for (const p of ["", ".*", "|", "***"]) assert.equal(safePattern(p), null, p);
+    const began = Date.now();
+    safePattern("a.*".repeat(40))!.test("a".repeat(400) + "!");
+    assert.ok(Date.now() - began < 200);
+  });
+
   await run("Code fix: unsafe patches are refused before they run, and only known releases are patched", async () => {
     const good = readFileSync("deploy/atlas/pricing.mjs", "utf8");
     const test = 'import { test } from "node:test";\nimport { priceFor } from "./pricing.mjs";\ntest("x", () => priceFor("Signature", 1));';
@@ -249,6 +288,10 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.equal(testsFailed({ ok: false, output: "node: bad option: --test-isolation=none" }), false);
     assert.equal(testsFailed({ ok: false, output: "# pass 0\n# fail 1" }), true);
     assert.equal(testsPassed({ ok: true, output: "" }), false);
+    // Every shipped release must be patchable: a comment that trips the filter would block every fix.
+    for (const [file, folder] of [["pricing.mjs", "atlas/releases/offer"], ["holds.mjs", "nightshift/releases/frontrow"]])
+      assert.equal(rejectCode(readFileSync(`deploy/${folder}/${file}`, "utf8"), `import { x } from "./${file}";`, file), null, file);
+    process.env.KAVAL_COMPANY = "atlas";
     const change: ChangeRecord = { ts: "2026-12-28T21:14:12Z", service: "pricing", kind: "deploy", detail: "image atlas:offer-00000000", previous: "image atlas:v5" };
     assert.equal(releaseOf({ changes: [change] }, "pricing"), null, "no stored source, no patch");
   });

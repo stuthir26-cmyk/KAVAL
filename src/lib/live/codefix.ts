@@ -21,12 +21,18 @@ import { looksLikeInstructions, PromptGuard } from "../prompt-guard";
 import { redact } from "../redact";
 import { appendAudit, loadDoc, saveDoc } from "../store";
 import type { Telemetry } from "../types";
+import { company, type CompanyId } from "./company";
 import { kubectl, NAMESPACE, type K8sDeployment } from "./k8s";
 import { expectKavalChange } from "./watcher";
 
 const run = promisify(execFile);
 const ATTEMPTS = 3;
-const ATLAS = () => resolve("deploy/atlas");
+/** Where the company keeps its code, and the one file Gemini may patch. */
+function target() {
+  const c = company();
+  if (!c) throw new Error("KAVAL_COMPANY is not set.");
+  return { id: c.id as CompanyId, dir: resolve("deploy", c.id), image: c.image, base: c.base, service: c.patch.service, file: c.patch.file, stem: c.patch.file.replace(/\.mjs$/, "") };
+}
 const RELEASES = () => resolve(process.env.KAVAL_RELEASES_DIR || ".kaval/atlas/releases");
 const FIXES = () => resolve(process.env.KAVAL_DATA_DIR || ".kaval", "fixes");
 
@@ -57,7 +63,7 @@ export interface CodeFix {
   log: { ts: string; text: string }[];
 }
 
-export const codeFixOn = () => process.env.KAVAL_CODE_FIX === "true" && process.env.KAVAL_LIVE === "true";
+export const codeFixOn = () => process.env.KAVAL_CODE_FIX === "true" && process.env.KAVAL_LIVE === "true" && company() !== null;
 
 const g = globalThis as unknown as { __kavalFixes?: Map<string, CodeFix> };
 const active = (g.__kavalFixes ??= new Map());
@@ -80,21 +86,22 @@ async function save(f: CodeFix, text?: string) {
 
 /** The release image that this incident's change put on the service, if Kaval has its source. */
 export function releaseOf(t: Pick<Telemetry, "changes">, service: string): string | null {
+  const { image, file } = target();
   const change = [...t.changes].reverse().find((c) => c.service === service && c.kind === "deploy" && !c.settled);
-  const tag = change?.detail.match(/^image atlas:([a-z]+-[0-9a-f]{8})$/)?.[1];
-  return tag && existsSync(join(RELEASES(), tag, `${service}.mjs`)) ? tag : null;
+  const [, name, tag] = change?.detail.match(/^image ([a-z]+):([a-z]+-[0-9a-f]{8})$/) ?? [];
+  return name === image && existsSync(join(RELEASES(), tag, file)) ? tag : null;
 }
 
 /** Why Gemini's files may not even be run in the sandbox, or null. The patch must stay a pure calculation. */
-export function rejectCode(source: string, test: string): string | null {
+export function rejectCode(source: string, test: string, file = "pricing.mjs"): string | null {
   if (!source.trim() || !test.trim()) return "The patch or the test is empty.";
   if (source.length > 6000 || test.length > 6000) return "The patch or the test is too long.";
   const banned = source.match(/\b(import|require|process|globalThis|global|fetch|eval|Function|constructor|WebAssembly|while)\b/);
-  if (banned) return `The patch may not use "${banned[1]}": pricing must stay a pure calculation.`;
+  if (banned) return `The patch may not use "${banned[1]}": this file must stay a pure calculation.`;
   for (const m of test.matchAll(/\bfrom\s*["']([^"']+)["']|\bimport\s*\(?\s*["']([^"']+)["']/g)) {
-    if (!["node:test", "node:assert", "node:assert/strict", "./pricing.mjs"].includes(m[1] ?? m[2])) return `The test may not import "${m[1] ?? m[2]}".`;
+    if (!["node:test", "node:assert", "node:assert/strict", `./${file}`].includes(m[1] ?? m[2])) return `The test may not import "${m[1] ?? m[2]}".`;
   }
-  if (!/\.\/pricing\.mjs/.test(test)) return "The test does not import ./pricing.mjs.";
+  if (!test.includes(`./${file}`)) return `The test does not import ./${file}.`;
   return null;
 }
 
@@ -104,7 +111,7 @@ async function sandbox(dir: string, args: string[]): Promise<{ ok: boolean; outp
   const limits = ["--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1000", "--memory", "128m", "--pids-limit", "64", "--cpus", "1"];
   const clean = (s: string) => redact(s).trim().slice(-1500);
   try {
-    const r = await run("docker", ["run", "--rm", "--name", name, ...limits, "-v", `${dir}:/work:ro`, "-w", "/work", "atlas:v5", "timeout", "15", "node", ...args], { timeout: 40000, encoding: "utf8" });
+    const r = await run("docker", ["run", "--rm", "--name", name, ...limits, "-v", `${dir}:/work:ro`, "-w", "/work", target().base, "timeout", "15", "node", ...args], { timeout: 40000, encoding: "utf8" });
     return { ok: true, output: clean(r.stdout + r.stderr) };
   } catch (e) {
     const x = e as { code?: number | string; stdout?: string; stderr?: string; message: string };
@@ -123,36 +130,38 @@ export const testsFailed = (r: { ok: boolean; output: string }) => !r.ok && /^# 
 export const testsPassed = (r: { ok: boolean; output: string }) => r.ok && /^# pass [1-9]/m.test(r.output) && /^# fail 0$/m.test(r.output);
 
 async function checkPatch(dir: string, brokenFile: string, source: string, test: string): Promise<Check[]> {
+  const { dir: code, file, stem } = target();
+  const ownTest = `${stem}.test.mjs`;
   const put = (sub: string, files: Record<string, string>) => {
     mkdirSync(join(dir, sub), { recursive: true });
     for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, sub, name), body);
   };
-  const own = readFileSync(join(ATLAS(), "pricing.test.mjs"), "utf8");
-  put("before", { "pricing.mjs": readFileSync(brokenFile, "utf8"), "fix.test.mjs": test });
-  put("after", { "pricing.mjs": source, "fix.test.mjs": test, "pricing.test.mjs": own });
+  const own = readFileSync(join(code, ownTest), "utf8");
+  put("before", { [file]: readFileSync(brokenFile, "utf8"), "fix.test.mjs": test });
+  put("after", { [file]: source, "fix.test.mjs": test, [ownTest]: own });
   cpSync(brokenFile, join(dir, "after", "broken.mjs"));
-  cpSync(join(ATLAS(), "pricing.mjs"), join(dir, "after", "original.mjs"));
-  cpSync(join(ATLAS(), "pricing.contract.mjs"), join(dir, "after", "contract.mjs"));
+  cpSync(join(code, file), join(dir, "after", "original.mjs"));
+  cpSync(join(code, `${stem}.contract.mjs`), join(dir, "after", "contract.mjs"));
   const [before, after, project, contract] = await Promise.all([
     sandbox(join(dir, "before"), [...TEST_ARGS, "fix.test.mjs"]),
     sandbox(join(dir, "after"), [...TEST_ARGS, "fix.test.mjs"]),
-    sandbox(join(dir, "after"), [...TEST_ARGS, "pricing.test.mjs"]),
+    sandbox(join(dir, "after"), [...TEST_ARGS, ownTest]),
     sandbox(join(dir, "after"), ["contract.mjs"]),
   ]);
   return [
     { name: "Gemini's test fails on the broken release, so it catches the bug", ok: testsFailed(before), output: before.output },
     { name: "Gemini's test passes on the patch", ok: testsPassed(after), output: after.output },
     { name: "The project's own tests pass on the patch", ok: testsPassed(project), output: project.output },
-    { name: "Kaval's price check passes for every plan", ok: contract.ok, output: contract.output || "Every plan has a valid price, and prices that already worked did not change." },
+    { name: "Kaval's own rules, written by people, pass on the patch", ok: contract.ok, output: contract.output || "Every rule passed." },
   ];
 }
 
-const SYSTEM = `You fix one JavaScript file that broke in production. Make the smallest change that repairs the cause.
+const SYSTEM = (file: string) => `You fix one JavaScript file that broke in production. Make the smallest change that repairs the cause.
 Rules:
 - Return the whole corrected file, keeping every export, comment and behaviour that already works.
 - The file must stay a pure calculation: no imports, no process, no network, no loops that may not end.
 - Follow the release notes for what the feature should do. Do not remove the feature.
-- Also return one test file using node:test and node:assert/strict that imports from "./pricing.mjs". It must fail on the broken file and pass on yours, and check the exact expected price.
+- Also return one test file using node:test and node:assert/strict that imports from "./${file}". It must fail on the broken file and pass on yours, and check the exact expected value.
 - In "explanation" say in at most two plain sentences what was wrong and what you changed.`;
 const SCHEMA = {
   type: "object",
@@ -162,10 +171,10 @@ const SCHEMA = {
 
 /** Starts writing a fix, once per incident. Changes nothing on the cluster. */
 export async function startCodeFix(incidentId: string, service: string, t: Telemetry): Promise<CodeFix | null> {
-  if (!codeFixOn() || service !== "pricing") return null;
+  if (!codeFixOn() || service !== target().service) return null;
   const tag = releaseOf(t, service);
   if (!tag || active.has(incidentId)) return null;
-  const f: CodeFix = { incident_id: incidentId, state: "writing", service, file: "pricing.mjs", bad_image: `atlas:${tag}`, model: getDefaultModel(), checks: [], attempts: 0, updated_at: "", log: [] };
+  const f: CodeFix = { incident_id: incidentId, state: "writing", service, file: target().file, bad_image: `${target().image}:${tag}`, model: getDefaultModel(), checks: [], attempts: 0, updated_at: "", log: [] };
   active.set(incidentId, f);
   await save(f, `Gemini is reading the crash and the code of ${f.bad_image}.`);
   void write(f, tag, t).catch(async (e) => {
@@ -189,16 +198,16 @@ async function write(f: CodeFix, tag: string, t: Telemetry) {
     fence("release notes", [guard.text(redact(notes || "none"), "the release notes")]),
     fence("error log of the running release", errors.map((x) => guard.text(redact(x), "the error log"))),
     fence(`${f.file} as released`, [redact(broken)]),
-    fence(`${f.file} before the release`, [readFileSync(join(ATLAS(), f.file), "utf8")]),
+    fence(`${f.file} before the release`, [readFileSync(join(target().dir, f.file), "utf8")]),
   ].join("\n\n");
   const usage = (f.usage = newUsage());
   let feedback = "";
   for (let n = 1; n <= ATTEMPTS; n++) {
     f.attempts = n;
-    const r = await generateJson<{ explanation: string; fixed_file: string; test_file: string }>({ system: SYSTEM + guard.rule, prompt: base + feedback, schema: SCHEMA, usage });
+    const r = await generateJson<{ explanation: string; fixed_file: string; test_file: string }>({ system: SYSTEM(f.file) + guard.rule, prompt: base + feedback, schema: SCHEMA, usage });
     const source = String(r.fixed_file ?? "").trimEnd() + "\n";
     const test = String(r.test_file ?? "").trimEnd() + "\n";
-    const refused = rejectCode(source, test);
+    const refused = rejectCode(source, test, f.file);
     let problem = refused;
     f.checks = [];
     if (!refused) {
@@ -208,7 +217,7 @@ async function write(f: CodeFix, tag: string, t: Telemetry) {
       const failed = f.checks.filter((c) => !c.ok);
       if (!failed.length) {
         f.code_hash = createHash("sha256").update(source).digest("hex");
-        f.image = `atlas:fix-${f.code_hash.slice(0, 8)}`;
+        f.image = `${target().image}:fix-${f.code_hash.slice(0, 8)}`;
         f.explanation = redact(String(r.explanation)).slice(0, 500);
         f.test = test;
         f.diff = await diffOf(brokenFile, join(dir, "after", f.file));
@@ -259,7 +268,7 @@ export async function shipCodeFix(id: string, by: string, errorRate: (service: s
   } catch (e) {
     return refuse(502, `Could not read ${f.service} from the cluster: ${(e as Error).message.slice(0, 200)}`);
   }
-  if (previous !== "atlas:v5" && previous !== f.bad_image) return refuse(409, `${f.service} now runs ${previous}, a different release. This patch was not written for it.`);
+  if (previous !== target().base && previous !== f.bad_image) return refuse(409, `${f.service} now runs ${previous}, a different release. This patch was not written for it.`);
 
   await save(f, `${by} approved the patch. Building ${f.image}.`);
   await appendAudit({ investigation_id: id, actor: by, kind: "action", decision: "approve", detail: `Approved Gemini's patch ${f.code_hash.slice(0, 12)} for ${f.service}` });
@@ -273,8 +282,8 @@ export async function shipCodeFix(id: string, by: string, errorRate: (service: s
 }
 
 async function deploy(f: CodeFix, dir: string, by: string, errorRate: (service: string) => Promise<number | null>, imageNow: () => Promise<string>, previous: string) {
-  const tag = f.image!.slice("atlas:".length);
-  await run(process.execPath, [join(ATLAS(), "release.mjs"), "build", dir, tag], { timeout: 180000 });
+  const tag = f.image!.split(":")[1];
+  await run(process.execPath, [resolve("deploy/release.mjs"), target().id, "build", dir, tag], { timeout: 180000 });
   if ((await imageNow()) !== previous) throw new Error(`${f.service} was changed while the fix was being built. Nothing was shipped.`);
   const args = ["set", "image", `deployment/${f.service}`, `${f.service}=${f.image}`, "-n", NAMESPACE()];
   await kubectl([...args, "--dry-run=server"], 20000);
@@ -298,6 +307,6 @@ async function deploy(f: CodeFix, dir: string, by: string, errorRate: (service: 
     }
   }
   f.state = "not_healthy";
-  f.error = `${f.service} did not stay normal for 60 s. To go back: kubectl set image deployment/${f.service} ${f.service}=atlas:v5 -n ${NAMESPACE()}`;
+  f.error = `${f.service} did not stay normal for 60 s. To go back: kubectl set image deployment/${f.service} ${f.service}=${target().base} -n ${NAMESPACE()}`;
   await save(f, f.error);
 }

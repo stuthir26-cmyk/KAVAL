@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { liveModeProblem } from "@/lib/actions";
 import { personFromRequest } from "@/lib/live/auth";
+import { company } from "@/lib/live/company";
 import { loadIncidents, startLiveLoop } from "@/lib/live/incidents";
 import { watcherStatus } from "@/lib/live/watcher";
 
@@ -16,6 +17,7 @@ export async function GET(req: Request) {
   return Response.json({
     live: true,
     me,
+    company: company()?.name ?? null,
     problem: liveModeProblem(),
     watcher: watcherStatus(),
     shop_url: process.env.KAVAL_SHOP_URL ?? null,
