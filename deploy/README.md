@@ -35,9 +35,20 @@ npm run build
 npm run kaval              # both shops; "npm run kaval -- nightshift" for one
 ```
 
+## Open it to other devices
+
+Add `--lan` on the Kaval laptop, with one laptop or two:
+
+```bash
+npm run kaval -- --lan
+npm run kaval -- --join --lan
+```
+
+It prints an address for Kaval, both shops, both Prometheus and both Jaeger that works on any phone or laptop on the same network. Allow Node through the firewall when asked. Kaval still needs an access code. The shops, Prometheus and Jaeger have no sign-in, and nothing is encrypted, so use your own hotspot or a network you trust. A new network means a new address, so start it again.
+
 ## Addresses
 
-They are the same on both laptops, and open only to the laptop itself.
+They are the same on both laptops. Without `--lan` they open only on the laptop itself.
 
 | | Atlas Travel | Night Shift |
 |---|---|---|

@@ -4,6 +4,7 @@
 //   npm run kaval -- nightshift                 only that one
 //   npm run kaval -- --join <code>              the shops run on another laptop (shops.mjs prints the code)
 //   npm run kaval -- --join                     the same laptop as last time
+//   npm run kaval -- --lan                      also open everything to other devices on this network
 //
 // Everyone uses one address, and the access code decides which company they enter. Each company
 // has its own Kaval process: its own data, sign-ins and restricted cluster account
@@ -17,12 +18,14 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import companies from "./companies.json";
 import { gateway, type Door } from "./gateway";
+import { lanAddresses, openPort } from "./lan.mjs";
 import { ask, forward, parseCode, type Link } from "./link.mjs";
 
 type Id = keyof typeof companies;
 const APP = Number(process.env.KAVAL_APP_PORT || 3290);
 const HOME = resolve(process.env.KAVAL_HOME || ".kaval");
-const asked = process.argv.slice(2);
+const lan = process.argv.includes("--lan");
+const asked = process.argv.slice(2).filter((a) => a !== "--lan");
 let joinCode: string | null = null;
 const joinAt = asked.indexOf("--join");
 if (joinAt >= 0) {
@@ -207,9 +210,32 @@ async function startCompany(id: Id, remote?: Remote): Promise<Door> {
   setTimeout(relay, 4000);
 
   console.log(
-    `\n ${name}\n   Shop         http://127.0.0.1:${ports.shop}\n   Traces       http://127.0.0.1:${ports.jaeger}\n   Access codes ${join(home, "access.txt")}  (the last part of each line)`,
+    `\n ${name}\n   Shop         http://127.0.0.1:${ports.shop}\n   Prometheus   http://127.0.0.1:${PROM}\n   Traces       http://127.0.0.1:${ports.jaeger}\n   Access codes ${join(home, "access.txt")}  (the last part of each line)`,
   );
   return { id, port: ports.kaval, codes: env.KAVAL_ACCESS_CODES! };
+}
+
+/** Opens Kaval, the shops, Prometheus and Jaeger to the network. Only Kaval asks for a sign-in. */
+async function openToNetwork(doors: Door[]) {
+  const addresses = lanAddresses();
+  if (!addresses.length) return console.warn(" WARNING: this laptop is not on a network, so nothing was opened. Connect to wifi and start again.");
+  for (const address of addresses) {
+    try {
+      // Kaval listens itself, so it still sees who is guessing access codes.
+      await new Promise<void>((done, fail) => gateway(doors).once("error", fail).listen(APP, address, done));
+      for (const id of chosen) for (const port of [companies[id].ports.shop, companies[id].ports.prometheus, companies[id].ports.jaeger]) await openPort(address, port);
+    } catch (e) {
+      console.warn(` WARNING: could not open everything on ${address}: ${(e as Error).message}`);
+      continue;
+    }
+    console.log(` On other devices on this network:\n\n   Kaval                     http://${address}:${APP}`);
+    for (const id of chosen) {
+      const { name, ports } = companies[id];
+      for (const [what, port] of [["shop", ports.shop], ["Prometheus", ports.prometheus], ["traces", ports.jaeger]]) console.log(`   ${`${name} ${what}`.padEnd(25)} http://${address}:${port}`);
+    }
+    console.log();
+  }
+  console.log(" Anyone on this network can open the shops, Prometheus and the traces. Kaval still needs an access code. Use a network you trust.\n");
 }
 
 /** Signs in to the shops laptop, and keeps copies of the releases it ships so Kaval can read their code. */
@@ -249,7 +275,10 @@ async function main() {
       console.error(`Could not open port ${APP}: ${e.message}`);
       stop(1);
     })
-    .listen(APP, "127.0.0.1", () => console.log(`\n Kaval          http://127.0.0.1:${APP}   (your access code decides the company)\n`));
+    .listen(APP, "127.0.0.1", () => {
+      console.log(`\n Kaval          http://127.0.0.1:${APP}   (your access code decides the company)\n`);
+      if (lan) void openToNetwork(doors);
+    });
 }
 main().catch((e) => {
   console.error((e as Error).message);
