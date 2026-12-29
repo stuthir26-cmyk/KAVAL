@@ -180,24 +180,27 @@ function defaultStack(stack: Stack = "boutique"): {
  * exporters use (problem 5); the first candidate that returns data wins.
  * Every result is keyed by its single grouping label, matched exactly (problem 7).
  */
-export function promBatchQueries(stack: Stack, ns: string): Record<MetricName, string[]> {
+/** How far back each rate looks. Shorter reacts faster, but needs steady traffic and frequent scrapes. */
+export const rateWindow = () => (/^\d{1,3}[sm]$/.test(process.env.KAVAL_RATE_WINDOW ?? "") ? process.env.KAVAL_RATE_WINDOW! : "1m");
+
+export function promBatchQueries(stack: Stack, ns: string, w = rateWindow()): Record<MetricName, string[]> {
   const calls = "traces_span_metrics_calls_total";
-  const all = `sum by (service_name) (rate(${calls}[1m]))`;
-  const errs = `sum by (service_name) (rate(${calls}{status_code="STATUS_CODE_ERROR"}[1m]))`;
+  const all = `sum by (service_name) (rate(${calls}[${w}]))`;
+  const errs = `sum by (service_name) (rate(${calls}{status_code="STATUS_CODE_ERROR"}[${w}]))`;
   const compose = stack === "otel" ? "container_label_com_docker_compose_service" : "";
   return {
     // Problem 1: a service with traffic but no error series reports 0, not "no data".
     error_rate: [`(${errs} or (${all} * 0)) / clamp_min(${all}, 1e-9)`],
-    p95_ms: [`histogram_quantile(0.95, sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket[1m])))`],
+    p95_ms: [`histogram_quantile(0.95, sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket[${w}])))`],
     restarts: [
       `max by (k8s_container_name) (k8s_container_restarts{k8s_namespace_name="${ns}"})`,
       `sum by (container) (kube_pod_container_status_restarts_total{namespace="${ns}"})`,
     ],
     cpu: [
-      `sum by (k8s_container_name) (rate(container_cpu_time_seconds_total{k8s_namespace_name="${ns}"}[1m]))`,
+      `sum by (k8s_container_name) (rate(container_cpu_time_seconds_total{k8s_namespace_name="${ns}"}[${w}]))`,
       `sum by (k8s_container_name) (container_cpu_usage{k8s_namespace_name="${ns}"})`,
-      `sum by (container) (rate(container_cpu_usage_seconds_total{namespace="${ns}",container!=""}[1m]))`,
-      ...(compose ? [`sum by (${compose}) (rate(container_cpu_usage_seconds_total[1m]))`] : []),
+      `sum by (container) (rate(container_cpu_usage_seconds_total{namespace="${ns}",container!=""}[${w}]))`,
+      ...(compose ? [`sum by (${compose}) (rate(container_cpu_usage_seconds_total[${w}]))`] : []),
     ],
     mem_mb: [
       `sum by (k8s_container_name) (container_memory_working_set_bytes{k8s_namespace_name="${ns}"}) / 1048576`,
@@ -612,8 +615,9 @@ async function collectDockerEvents(
 }
 
 /**
- * Collect a read-only 10-minute telemetry window from configured live sources
- * (40 points at 15 s; the first 6 minutes are the normal baseline).
+ * Collect a read-only telemetry window from configured live sources: 40 points, of which the
+ * first 24 are the normal baseline. That is 10 minutes at the usual 15 s per point, or
+ * 3 min 20 s with KAVAL_STEP_S=5.
  * Any unconfigured or failing source is logged under `telemetry.missing`.
  */
 export async function collectLiveTelemetry(
@@ -621,7 +625,7 @@ export async function collectLiveTelemetry(
 ): Promise<Telemetry> {
   const stack = opts.stack ?? "boutique";
   const defaults = defaultStack(stack);
-  const step_s = opts.stepSeconds ?? 15;
+  const step_s = opts.stepSeconds ?? (Number(process.env.KAVAL_STEP_S) || 15);
   const points = opts.points ?? 40;
   const endMs = opts.endMs ?? Date.now();
   const startMs = endMs - points * step_s * 1000;
