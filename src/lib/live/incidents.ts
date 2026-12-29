@@ -8,11 +8,13 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { NEVER_NORMAL_ERROR_RATE } from "../analysis";
 import { checkPolicy, liveModeProblem, proposalSig } from "../actions";
 import { investigate } from "../investigate";
-import { collectLiveTelemetry, promBatchQueries } from "../sources/live";
+import { collectLiveTelemetry, configuredStack, promBatchQueries } from "../sources/live";
 import { appendAudit, loadDoc, pastIncidents, saveDoc, saveInvestigation } from "../store";
 import type { ProposedAction, Verdict } from "../types";
+import { startCodeFix } from "./codefix";
 import { kubectl, NAMESPACE, revisionOf, type K8sDeployment } from "./k8s";
 import { expectKavalChange, startWatcher } from "./watcher";
 
@@ -210,8 +212,7 @@ async function runInvestigation(id: string) {
   say(inc, "Collecting the last 10 minutes of metrics, logs, traces and changes.");
   await persist();
   try {
-    const stack = process.env.KAVAL_STACK === "boutique" ? "boutique" : "otel";
-    const t = await collectLiveTelemetry({ stack });
+    const t = await collectLiveTelemetry({ stack: configuredStack() });
     await saveDoc(`telemetry:${inc.id}`, t); // the exact window, so drills can be saved as recorded incidents
     const alertText = inc.alerts.map((a) => `${a.name} on ${a.service}${a.summary ? `: ${a.summary}` : ""}`).join("; ");
     const v = await investigate(t, { alertText, history: await pastIncidents() });
@@ -230,7 +231,7 @@ async function runInvestigation(id: string) {
     const svc = errAlert?.service ?? slow?.service ?? v.top?.service ?? inc.alerts[0]?.service;
     const metric = !errAlert && slow ? "p95_ms" : "error_rate";
     const series = (t.metrics[svc]?.[metric] ?? []) as (number | null)[];
-    const base = series.slice(0, 24).filter((x): x is number => typeof x === "number");
+    const base = series.slice(0, 24).filter((x): x is number => typeof x === "number" && (metric !== "error_rate" || x <= NEVER_NORMAL_ERROR_RATE));
     inc.watch = {
       service: svc,
       metric,
@@ -245,6 +246,8 @@ async function runInvestigation(id: string) {
       inc.state = "handed_over";
       say(inc, v.top ? `Verdict: ${v.top.service} (${v.top.cause_type.replace("_", " ")}). No recent change that is safe to undo, so Kaval proposes no fix and hands over to a person.` : "No service could be named with evidence. Handed over to a person.");
     }
+    // A bad release also gets a lasting fix, written while the person decides on the undo.
+    if (v.top && v.mode === "gemini") await startCodeFix(inc.id, v.top.service, t).catch((e) => say(inc, `No code fix: ${(e as Error).message.slice(0, 200)}`));
   } catch (e) {
     inc.state = "failed";
     say(inc, `Investigation failed: ${(e as Error).message.slice(0, 300)}`);
@@ -402,6 +405,12 @@ function undoCommand(inc: Incident): string | null {
   return before && before !== after ? `kubectl rollout undo deployment/${dep} --to-revision=${before} -n ${NAMESPACE()}` : null;
 }
 
+/** Error rate now, or null when unknown. The 30 s window reacts faster; the 1 min window fills its gaps. */
+export async function currentErrorRate(service: string): Promise<number | null> {
+  const q = promBatchQueries(configuredStack(), NAMESPACE()).error_rate[0];
+  return (await promInstant(q.replaceAll("[1m]", "[30s]"))).get(service) ?? (await promInstant(q)).get(service) ?? null;
+}
+
 export async function recoveryTick(id: string) {
   const inc = getIncident(id);
   if (!inc || inc.state !== "checking" || !inc.watch || !inc.times.applied_at) return;
@@ -410,7 +419,7 @@ export async function recoveryTick(id: string) {
   try {
     // A healthy service with traffic reports a real 0, so no number means "unknown", never 0%.
     // The 30 s window reacts faster but can miss a late sample; then the 1 min window decides.
-    const q = promBatchQueries("otel", NAMESPACE())[w.metric][0];
+    const q = promBatchQueries(configuredStack(), NAMESPACE())[w.metric][0];
     v = (await promInstant(q.replaceAll("[1m]", "[30s]"))).get(w.service) ?? (await promInstant(q)).get(w.service) ?? null;
   } catch {
     v = null;

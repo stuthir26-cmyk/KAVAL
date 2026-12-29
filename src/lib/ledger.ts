@@ -138,7 +138,7 @@ export function addChangeEvidence(l: Ledger, t: Telemetry, service?: string): st
         source: "change",
         service: c.service,
         ts: c.ts,
-        text: `${c.kind} change on ${c.service} at ${hhmmss(c.ts)}: ${c.detail}${c.previous ? ` (was ${c.previous})` : ""}`,
+        text: `${c.kind} change on ${c.service} at ${hhmmss(c.ts)}: ${c.detail}${c.previous ? ` (was ${c.previous})` : ""}${c.settled === "replaced" ? " [already reversed or replaced]" : ""}`,
         raw: c,
       }),
     );

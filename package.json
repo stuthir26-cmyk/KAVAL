@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "atlas": "tsx deploy/atlas/kaval.ts",
+    "atlas:release": "node deploy/atlas/release.mjs",
     "phase2": "tsx lab/start.ts",
     "review:ticketing": "tsx scripts/ticketing-review.ts",
     "test:ticketing": "tsx scripts/test-ticketing.ts",
