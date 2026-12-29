@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ChevronDown, ClipboardPaste, PanelLeftClose, PanelLeftOpen, Search, SearchX, X } from "lucide-react";
+import { ChevronDown, PanelLeftClose, PanelLeftOpen, Search, SearchX, X } from "lucide-react";
 import type { CaseState, ScenarioSummary } from "./Workspace";
 import { LiveInbox, type LiveData } from "./LiveView";
 import "./incident-inbox.css";
@@ -133,7 +133,6 @@ interface Props {
   cases: Record<string, CaseState>;
   onReplay: (id: string) => void;
   onLive: (id: string) => void;
-  children: ReactNode;
 }
 
 export default function IncidentInbox({
@@ -146,7 +145,6 @@ export default function IncidentInbox({
   cases,
   onReplay,
   onLive,
-  children,
 }: Props) {
   const [filter, setFilter] = useState("");
   const { mobileButton, mobileOpen, setMobileOpen, search } = inbox;
@@ -268,16 +266,6 @@ export default function IncidentInbox({
           )}
         </div>
         <div className="inbox-results" ref={results}>
-          {!searching && (
-            <details className="inbox-paste">
-              <summary>
-                <ClipboardPaste size={16} />
-                Paste an alert to match
-                <ChevronDown size={16} />
-              </summary>
-              {children}
-            </details>
-          )}
           <span role="status" className="sr-only">
             {searching ? `${count} matching incident${count === 1 ? "" : "s"}` : ""}
           </span>

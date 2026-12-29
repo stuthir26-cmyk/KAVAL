@@ -1408,25 +1408,6 @@ textarea {
   gap: var(--s2);
   width: 100%;
 }
-.inbox-paste {
-  padding: 0 var(--s4) var(--s3);
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-  line-height: 20px;
-}
-.inbox-paste summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--ink-muted);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.inbox-paste summary:hover {
-  color: var(--ink);
-}
-
 
 /* ---------- status colours (red = broke / ruled out, green = holds, blue = evidence).
    Each one sits next to a word or icon that says the same thing, so state is never colour-only. */

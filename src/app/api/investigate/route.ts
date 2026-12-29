@@ -1,7 +1,6 @@
 import { SCENARIOS } from "@/fixtures";
 import { personFromRequest } from "@/lib/live/auth";
 import { investigate } from "@/lib/investigate";
-import { matchAlertToScenario } from "@/lib/match-alert";
 import { collectLiveTelemetry, liveSourceConfigured } from "@/lib/sources/live";
 import { saveInvestigation, pastIncidents } from "@/lib/store";
 import { proposalSig } from "@/lib/actions";
@@ -30,9 +29,8 @@ export async function POST(req: Request) {
     return Response.json({ error: "Sign in to investigate in live mode." }, { status: 401 });
   }
   let telemetry: Telemetry | undefined;
-  let scenarioId = body.scenario_id;
-  let alertText = typeof body.alert_text === "string" ? body.alert_text.slice(0, 1200) : undefined;
-  let matchedReason: string | undefined;
+  const scenarioId = body.scenario_id;
+  const alertText = typeof body.alert_text === "string" ? body.alert_text.slice(0, 1200) : undefined;
 
   if (body.live) {
     if (!liveSourceConfigured()) {
@@ -51,20 +49,8 @@ export async function POST(req: Request) {
       return Response.json({ error: "Telemetry is missing start, metrics, logs or alerts." }, { status: 400 });
     }
     telemetry = { ...t, spans: t.spans ?? [], events: t.events ?? [], changes: t.changes ?? [], missing: t.missing ?? [] };
-  } else if (alertText && alertText.trim()) {
-    const match = matchAlertToScenario(alertText, SCENARIOS);
-    if (!match) {
-      return Response.json(
-        { error: "Could not match that alert text to a scenario. Mention a service name, symptom, or scenario ID." },
-        { status: 400 },
-      );
-    }
-    scenarioId = match.scenario.id;
-    telemetry = match.scenario.telemetry;
-    alertText = match.alert_summary;
-    matchedReason = match.reason;
   } else {
-    return Response.json({ error: "Send a scenario_id, alert_text, telemetry window, or live: true." }, { status: 400 });
+    return Response.json({ error: "Send a scenario_id, telemetry window, or live: true." }, { status: 400 });
   }
   const simulate = body.simulate === "429" || body.simulate === "timeout" ? body.simulate : undefined;
   const drop = (body.drop ?? []).filter((d) => d === "trace" || d === "log");
@@ -72,7 +58,7 @@ export async function POST(req: Request) {
     const v = await investigate(structuredClone(telemetry), { scenarioId, alertText: alertText?.slice(0, 400), simulate, dropSources: drop, history: await pastIncidents() });
     if (v.action) v.action.sig = proposalSig(v.investigation_id, v.action);
     await saveInvestigation(v);
-    return Response.json(matchedReason ? { ...v, matched_reason: matchedReason } : v);
+    return Response.json(v);
   } catch (e) {
     return Response.json({ error: `Investigation failed: ${(e as Error).message}` }, { status: 500 });
   }

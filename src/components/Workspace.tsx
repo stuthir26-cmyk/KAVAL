@@ -38,7 +38,7 @@ interface Health {
   audit_store?: "database" | "temporary";
 }
 export interface CaseState {
-  verdict?: Verdict & { matched_reason?: string };
+  verdict?: Verdict;
   error?: string;
   diagnosis?: { decision: "confirm" | "correct" | "reject"; service?: string };
   action?: { decision: "approve" | "block"; token?: string; result?: string; error?: string };
@@ -93,8 +93,6 @@ export default function Workspace() {
   const [dropTraces, setDropTraces] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const alertText = selectedId ? drafts[selectedId] ?? "" : "";
-  const [matchAlertText, setMatchAlertText] = useState("");
-  const [matchError, setMatchError] = useState<string | null>(null);
   const [evidenceId, setEvidenceId] = useState<string | null>(null);
   const [tab, setTab] = useState<"evidence" | "audit">("evidence");
   const [panelOpen, setPanelOpen] = useState(false);
@@ -247,40 +245,6 @@ export default function Workspace() {
     }
   };
 
-  const runFromAlert = async () => {
-    const raw = matchAlertText.trim();
-    if (!raw) return;
-    setMatchError(null);
-    setLoadingId("alert-match");
-    setElapsed(0);
-    const t0 = Date.now();
-    timer.current = setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 250);
-    setEvidenceId(null);
-    try {
-      const verdict = await post<Verdict & { matched_reason?: string }>("/api/investigate", {
-        alert_text: raw,
-        simulate: simulate429 ? "429" : undefined,
-        drop: dropTraces ? ["trace"] : [],
-      });
-      const targetId = verdict.scenario_id ?? selectedId ?? scenarios?.[0]?.id;
-      if (targetId) {
-        setLiveId(null);
-        setSelectedId(targetId);
-        setMobileOpen(false);
-        patch(targetId, { verdict, error: undefined });
-      }
-      const firstCited = verdict.claims.find((c) => c.verified)?.evidence_ids[0] ?? verdict.evidence[0]?.id ?? null;
-      setEvidenceId(firstCited);
-      setTab("evidence");
-      if (typeof window !== "undefined" && window.matchMedia("(min-width: 1600px)").matches) setPanelOpen(!!firstCited);
-    } catch (e) {
-      setMatchError((e as Error).message);
-    } finally {
-      if (timer.current) clearInterval(timer.current);
-      setLoadingId(null);
-    }
-  };
-
   const openEvidence = (id: string) => {
     setEvidenceId(id);
     setTab("evidence");
@@ -426,33 +390,7 @@ export default function Workspace() {
             setPanelOpen(false);
             if (window.innerWidth < 800) window.scrollTo(0, 0);
           }}
-        >
-          <div className="field" style={{ marginTop: 8 }}>
-            <label htmlFor="match-alert-input" className="sr-only">
-              Paste Alertmanager JSON or alert text
-            </label>
-            <textarea
-              id="match-alert-input"
-              rows={3}
-              maxLength={1200}
-              value={matchAlertText}
-              onChange={(e) => setMatchAlertText(e.target.value)}
-              placeholder="Paste Alertmanager JSON or alert text (e.g. [FIRING] HighErrorRate checkoutservice)"
-            />
-            {matchError && (
-              <p className="t-small" role="alert">
-                {matchError}
-              </p>
-            )}
-            <button
-              className="btn btn-primary"
-              onClick={runFromAlert}
-              disabled={!matchAlertText.trim() || loadingId !== null}
-            >
-              {loadingId === "alert-match" ? `Matching… ${elapsed}s` : "Match & investigate"}
-            </button>
-          </div>
-        </IncidentInbox>
+        />
 
         {/* ---- the incident sheet */}
         <main className="pane pane-main" ref={sheet} inert={inbox.mobileOpen}>
@@ -582,14 +520,6 @@ export default function Workspace() {
                       kavalSeconds={v.stats.elapsed_ms / 1000}
                       truth={cs.truth?.service}
                     />
-                  )}
-                  {v.matched_reason && (
-                    <div className="banner ok" role="status">
-                      <IconPass />
-                      <span>
-                        <b>Alert matched:</b> {v.matched_reason}.
-                      </span>
-                    </div>
                   )}
                   {v.mode === "fallback" && (
                     <div className="banner" role="status">

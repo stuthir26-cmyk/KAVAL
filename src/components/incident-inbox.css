@@ -113,22 +113,6 @@
   background: #51565a;
   border-radius: 8px;
 }
-.inbox-results .inbox-paste {
-  padding-bottom: 4px;
-}
-.inbox-results .inbox-paste[open] {
-  padding-bottom: 16px;
-}
-.inbox-results .inbox-paste summary {
-  padding-inline: 4px;
-  gap: 8px;
-  text-decoration: none;
-  font-size: 13px;
-}
-.inbox-paste summary svg:last-child {
-  margin-left: auto;
-}
-.inbox-paste[open] summary svg:last-child,
 .k-inbox-toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
@@ -146,8 +130,7 @@
   font-size: 11px;
 }
 .inbox-group-button svg,
-.k-inbox-toggle svg,
-.inbox-paste summary svg:last-child {
+.k-inbox-toggle svg {
   transition: transform 160ms var(--ease-out);
 }
 .inbox-group-button[aria-expanded="false"] svg {
