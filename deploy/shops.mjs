@@ -16,7 +16,7 @@ import { newKey, serveLink } from "./link.mjs";
 const run = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const companies = JSON.parse(readFileSync(join(here, "companies.json"), "utf8"));
-const PORT = Number(process.env.KAVAL_LINK_PORT || 4400);
+const PORT = Number(process.env.KAVAL_LINK_PORT || 4500);
 const home = join(here, "../.kaval");
 const contextOf = (id) => process.env.KAVAL_CONTEXT || companies[id].context;
 

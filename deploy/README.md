@@ -22,9 +22,9 @@ npm run kaval -- --join <code from the shops laptop>
 
 After that, `npm run kaval -- --join` uses the same code again. A new wifi usually means a new address, so copy the command again.
 
-- **Cannot reach the shops laptop?** Allow Node through its firewall when asked (port 4400). Venue wifi often blocks laptops from each other, so use a phone hotspot.
+- **Cannot reach the shops laptop?** Allow Node through its firewall when asked (port 4500). Venue wifi often blocks laptops from each other, so use a phone hotspot.
 - **Clocks:** both laptops need automatic time. Kaval warns if they differ.
-- **Safety:** only port 4400 is open, encrypted with the key in the code. Prometheus, Jaeger and the cluster's admin sign-in stay on the shops laptop. Anyone with the code gets what Kaval gets, so do not show it on a projector. To cancel it, delete `.kaval/link.key` on the shops laptop and start again.
+- **Safety:** only port 4500 is open, encrypted with the key in the code. Prometheus, Jaeger and the cluster's admin sign-in stay on the shops laptop. Anyone with the code gets what Kaval gets, so do not show it on a projector. To cancel it, delete `.kaval/link.key` on the shops laptop and start again.
 - The fault scripts below run on the **shops laptop**.
 
 ## Start with one laptop
