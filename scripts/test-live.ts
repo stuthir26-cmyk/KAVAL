@@ -240,6 +240,29 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
   });
 
+  await run("Near-ties: traces decide when a victim's metrics cross the limit one reading before the cause", async () => {
+    // Seen on Night Shift: all of booking's requests fail, but only half of seats', so booking looked first.
+    const rates = { booking: [0.2, 0.49, 0.76, 1], seats: [0.004, 0.2, 0.35, 0.49] };
+    const start = Date.parse("2026-12-29T01:20:20Z");
+    const at = (i: number) => new Date(start + i * 15000).toISOString();
+    const make = (childFails: boolean): Telemetry => ({
+      start: at(0), step_s: 15, points: 40, services: ["booking", "seats"], topology: { booking: ["seats"], seats: [] },
+      metrics: Object.fromEntries(Object.entries(rates).map(([s, tail]) => [s, { error_rate: [...Array(36).fill(0), ...tail] }])),
+      logs: [], events: [], changes: [], alerts: [], missing: [],
+      spans: [37, 38].flatMap((i) => [
+        { trace_id: "t" + i, span_id: "b" + i, service: "booking", op: "confirm", ts: at(i), duration_ms: 3, status: "ERROR" as const },
+        { trace_id: "t" + i, span_id: "s" + i, parent: "b" + i, service: "seats", op: "check", ts: at(i), duration_ms: 1, status: childFails ? ("ERROR" as const) : ("OK" as const) },
+      ]),
+    });
+    const first = (t: Telemetry, service: string) => runTest({ tool: "onset_order", args: { service }, claim: "" }, t, analyse(t), new Ledger());
+    const t = make(true);
+    assert.ok(analyse(t).firstOnset.booking!.index < analyse(t).firstOnset.seats!.index, "the metrics alone point at booking");
+    assert.equal(first(t, "booking").passed, false);
+    assert.match(first(t, "booking").finding, /2 of 2 failed booking requests .* failed inside seats/);
+    assert.equal(first(t, "seats").passed, true);
+    assert.equal(first(make(false), "booking").passed, true, "without trace proof the metrics stand");
+  });
+
   await run("Log patterns: a gap between words works, and everything else stays literal and fast", async () => {
     // Real case: this pattern ruled out the right cause, because "*" was dropped and "." made literal.
     const line = "Hold HOLD-1142FC45 on seat D9 ended 0.3 s after it started; customers are promised at least 60 s";
