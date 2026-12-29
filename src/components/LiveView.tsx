@@ -1,6 +1,6 @@
 "use client";
 
-// Live view: real incidents from the cluster, above the replay list. Polls every 2 s
+// Live view: real incidents from the cluster, above the replay list. Polls every second
 // (the free tunnel has no server-sent events). Shows the state in words with times, the
 // verdict with struck-out suspects, evidence that links to the shop's own dashboards,
 // one large Approve button that works on a phone, and the error rate falling after the fix.
@@ -61,7 +61,7 @@ async function call<T>(url: string, body?: unknown): Promise<T> {
   return j;
 }
 
-/** Polls the live incident list every 2 s, also in a background tab so its beeps still sound. Off (one call) when live mode is off. */
+/** Polls the live incident list every second, also in a background tab so its beeps still sound. Off (one call) when live mode is off. */
 export function useLive(): { data: LiveData | null; refresh: () => void } {
   const [data, setData] = useState<LiveData | null>(null);
   const refresh = useCallback(() => {
@@ -78,12 +78,12 @@ export function useLive(): { data: LiveData | null; refresh: () => void } {
     let worker: Worker | null = null;
     let t: ReturnType<typeof setInterval> | undefined;
     try {
-      const src = URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),2000)"], { type: "text/javascript" }));
+      const src = URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),1000)"], { type: "text/javascript" }));
       worker = new Worker(src);
       URL.revokeObjectURL(src);
       worker.onmessage = refresh;
     } catch {
-      t = setInterval(refresh, 2000);
+      t = setInterval(refresh, 1000);
     }
     return () => {
       worker?.terminate();

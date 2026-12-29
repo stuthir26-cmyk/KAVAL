@@ -23,6 +23,7 @@ export interface SignalOnset {
   band: number; // upper edge of normal
   before: number; // typical value before onset
   after: number; // peak after onset
+  over?: boolean; // back to normal by the end of the window
 }
 
 export interface Analysis {
@@ -64,7 +65,7 @@ function band(series: number[], metric: MetricName): { upper: number; typical: n
  * Where the outage starts: two readings in a row above normal. If the series recovered and
  * then broke again, the latest outage counts, because that is the one being asked about.
  */
-function onsetIndex(series: number[], upper: number): number {
+function onsetIndex(series: number[], upper: number): { index: number; over: boolean } {
   let onset = -1;
   let healthy = 0;
   for (let i = BASELINE_POINTS; i < series.length - 1; i++) {
@@ -72,7 +73,7 @@ function onsetIndex(series: number[], upper: number): number {
     if (high && isNum(series[i + 1]) && series[i + 1] > upper && (onset < 0 || healthy >= HEALTHY_GAP)) onset = i;
     healthy = high ? 0 : healthy + 1;
   }
-  return onset;
+  return { index: onset, over: healthy > HEALTHY_GAP };
 }
 
 export function analyse(t: Telemetry): Analysis {
@@ -84,10 +85,10 @@ export function analyse(t: Telemetry): Analysis {
       const series = (m[metric] ?? []).map((v) => (v === null ? NaN : v)) as number[];
       if (!series.length) continue;
       const { upper, typical } = band(series, metric);
-      const i = onsetIndex(series, upper);
+      const { index: i, over } = onsetIndex(series, upper);
       if (i >= 0) {
         const peak = Math.max(...series.slice(i).filter(isNum));
-        list.push({ service: s, metric, index: i, ts: tsAt(t, i), band: upper, before: typical, after: peak });
+        list.push({ service: s, metric, index: i, ts: tsAt(t, i), band: upper, before: typical, after: peak, over });
       }
       // Series that stops reporting (pods gone) counts as a primary "absent" onset.
       // Not on live clusters, where we know the replica count: there, a service that simply
@@ -116,6 +117,10 @@ export function analyse(t: Telemetry): Analysis {
     list.sort((a, b) => a.index - b.index);
     onsets[s] = list;
   }
+  // A blip that has already ended (a paused laptop, one slow request) did not cause an outage
+  // that is still going on. It only counts when nothing else is wrong.
+  const failing = Object.values(onsets).some((l) => l.some((o) => !o.over && (o.metric === "error_rate" || o.metric === "down" || o.metric === "absent")));
+  if (failing) for (const s of t.services) onsets[s] = onsets[s].filter((o) => !o.over);
   const primaryOnset: Analysis["primaryOnset"] = {};
   const firstOnset: Analysis["firstOnset"] = {};
   for (const s of t.services) {

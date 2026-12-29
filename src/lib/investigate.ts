@@ -268,7 +268,9 @@ support_ids must be ledger IDs from above.`,
           .join("\n");
 
       // Round 2: Gemini drives read-only tools through function calling to separate survivors.
-      if (opts.agent !== false) {
+      // With one suspect left there is nothing to separate, so the outage does not wait for it.
+      const suspectsLeft = new Set(hypotheses.filter((h) => h.status === "surviving").map((h) => h.service)).size;
+      if (opts.agent !== false && suspectsLeft !== 1) {
         try {
           agentSteps = await runAgent(t, a, ledger, hypotheses, `${snapshotText(t, a, ledger, suspects, guard, opts.alertText)}\n\nHYPOTHESIS BOARD:\n${guard.wrap(boardOf(hypotheses))}`, system, guard, { usage, simulate: opts.simulate });
           hypotheses = hypotheses.map((h) => settle({ id: h.id, service: h.service, cause_type: h.cause_type, cause: h.cause, support_ids: h.support_ids, tests: h.tests }));

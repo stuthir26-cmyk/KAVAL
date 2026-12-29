@@ -10,9 +10,9 @@ data:
         rules:
           - alert: HighErrorRate
             expr: |
-              sum by (service_name) (rate(traces_span_metrics_calls_total{status_code="STATUS_CODE_ERROR"}[1m]))
-                / sum by (service_name) (rate(traces_span_metrics_calls_total[1m])) > 0.2
-            for: 15s
+              sum by (service_name) (rate(traces_span_metrics_calls_total{status_code="STATUS_CODE_ERROR"}[20s]))
+                / sum by (service_name) (rate(traces_span_metrics_calls_total[20s])) > 0.2
+            for: 4s
             labels:
               severity: critical
             annotations:

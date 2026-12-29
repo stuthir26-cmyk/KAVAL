@@ -33,12 +33,13 @@ export function markSettled(changes: ChangeRecord[]): ChangeRecord[] {
     const s = settingOf(c);
     if (!s) continue;
     const id = `${c.service}/${s.key}`;
-    const path = paths.get(id) ?? [s.from];
+    // History that starts with Kaval's own fix starts with the good value; the old one was the fault.
+    const path = paths.get(id) ?? (c.by_kaval ? [] : [s.from]);
     const before = last.get(id);
     if (before) before.settled ??= "replaced";
     // The list can have gaps: Kaval's own fixes are left out of the evidence, and the watcher may
     // have been off. The old value says where the setting really was just before this change.
-    if (path[path.length - 1] !== s.from) {
+    if (path.length && path[path.length - 1] !== s.from) {
       const was = path.indexOf(s.from);
       if (was >= 0) path.length = was + 1;
       else path.push(s.from);
@@ -66,9 +67,13 @@ export function markSettled(changes: ChangeRecord[]): ChangeRecord[] {
   return out;
 }
 
-/** The latest change to this service that is still active, not a correction, and well timed. */
-export function reversibleChange(changes: ChangeRecord[], service: string, onsetMs: number): ChangeRecord | undefined {
-  return markSettled(changes)
+/**
+ * The latest change to this service that is still active, not a correction, and well timed.
+ * `marked` changes were already checked against the full history. Checking the shortened list
+ * again would mistake a bad release that came back after Kaval's own fix for a correction.
+ */
+export function reversibleChange(changes: ChangeRecord[], service: string, onsetMs: number, marked = false): ChangeRecord | undefined {
+  return (marked ? [...changes].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)) : markSettled(changes))
     .reverse()
     .find((c) => {
       const t = Date.parse(c.ts);

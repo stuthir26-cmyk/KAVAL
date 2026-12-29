@@ -62,14 +62,17 @@ export function safePattern(p: string): RegExp | null {
 /**
  * Metrics are read every step, so two services that break together can appear in the wrong order:
  * the one whose requests all fail crosses its limit sooner than the one that caused it. When a
- * dependency broke at most one reading later, the traces decide which of them failed first.
+ * dependency broke within 15 seconds of it, the traces decide which of them failed first.
  */
 function failedInside(t: Telemetry, a: Analysis, service: string, index: number) {
-  const failed = t.spans.filter((s) => s.service === service && s.status === "ERROR" && indexAt(t, s.ts) >= index - 1 && !t.spans.some((p) => p.trace_id === s.trace_id && p.span_id === s.parent && p.service === service));
+  // Services send their traces every 2 seconds, so the newest requests may not show their other half yet.
+  const settled = Date.parse(t.start) + t.points * t.step_s * 1000 - 4000;
+  const complete = (s: Telemetry["spans"][number]) => Date.parse(s.ts) < settled || t.spans.some((c) => c.trace_id === s.trace_id && c.parent === s.span_id);
+  const failed = t.spans.filter((s) => s.service === service && s.status === "ERROR" && complete(s) && indexAt(t, s.ts) >= index - 1 && !t.spans.some((p) => p.trace_id === s.trace_id && p.span_id === s.parent && p.service === service));
   if (!failed.length) return null;
   for (const name of dependenciesOf(service, graphOf(t))) {
     const onset = a.onsets[name]?.[0];
-    if (!onset || onset.index > index + 1) continue;
+    if (!onset || (onset.index - index) * t.step_s > Math.max(15, t.step_s)) continue;
     const inside = failed.filter((s) => t.spans.some((c) => c.trace_id === s.trace_id && c.parent === s.span_id && c.service === name && c.status === "ERROR")).length;
     if (inside / failed.length >= 0.8) return { onset, inside, total: failed.length };
   }
@@ -104,7 +107,7 @@ function runTestRaw(test: FalsificationTest, t: Telemetry, a: Analysis, l: Ledge
             ...base,
             passed: false,
             evidence_ids: ids.filter((x): x is string => !!x),
-            finding: `${cause.onset.service}, a dependency of ${service}, broke within one reading of it, and ${cause.inside} of ${cause.total} failed ${service} requests in the traces failed inside ${cause.onset.service}.`,
+            finding: `${cause.onset.service}, a dependency of ${service}, broke within seconds of it, and ${cause.inside} of ${cause.total} failed ${service} requests in the traces failed inside ${cause.onset.service}.`,
           };
         }
         const id = addMetricEvidence(l, t, onset);

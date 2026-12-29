@@ -8,5 +8,5 @@ for ns in atlas nightshift; do
   k wait --for=condition=Available deployment --all -n "$ns" --timeout=90s >/dev/null
 done
 echo
-echo "Both shops are back to normal. If anything changed above, wait 6 minutes before breaking that shop again."
+echo "Both shops are back to normal. If anything changed above, wait 4 minutes before breaking that shop again."
 echo "Close any open incident in Kaval first, or the next alert will join it."

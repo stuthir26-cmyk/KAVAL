@@ -240,6 +240,31 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     assert.equal(reversibleChange(markSettled(all.slice(0, 2)).filter((c) => !c.by_kaval), "checkout", Date.parse("2026-12-28T20:59:40Z")), undefined);
   });
 
+  await run("Repeat: the same bad release after Gemini's patch went live is still offered for undo", async () => {
+    // Real Night Shift history. Kaval's own undo and patch are hidden from the evidence, which left a gap.
+    const image = (ts: string, from: string, to: string, rev: number, by_kaval = false) => ({ ts, service: "seats", kind: "deploy" as const, detail: `image nightshift:${to}`, previous: `image nightshift:${from}`, from_revision: rev - 1, to_revision: rev, ...(by_kaval ? { by_kaval } : {}) });
+    const all = [image("2026-12-29T04:09:01Z", "v1", "frontrow", 13), image("2026-12-29T04:11:26Z", "frontrow", "v1", 14, true), image("2026-12-29T04:13:40Z", "v1", "fix", 15, true), image("2026-12-29T04:27:07Z", "fix", "frontrow", 16)];
+    const shown = markSettled(all).filter((c) => !c.by_kaval);
+    assert.equal(reversibleChange(shown, "seats", Date.parse("2026-12-29T04:27:13Z"), true)?.from_revision, 15);
+    // Older history can be gone, so that the list starts with Kaval's undo (real Atlas case, 34 minutes apart).
+    const late = markSettled([all[1], image("2026-12-29T04:37:16Z", "v1", "frontrow", 15)]).filter((c) => !c.by_kaval);
+    assert.equal(reversibleChange(late, "seats", Date.parse("2026-12-29T04:37:22Z"), true)?.from_revision, 14);
+  });
+
+  await run("Blips: a short disturbance that already ended does not hide the outage that is still going on", async () => {
+    // Seen on the demo laptop: it paused for a few seconds, and 30 s later checkout really broke.
+    const slow = [...Array(26).fill(5), 26, 26, 26, 26, ...Array(10).fill(5)];
+    const failing = [...Array(35).fill(0), 0.3, 0.6, 1, 1, 1];
+    const make = (checkout: number[]): Telemetry => ({
+      start: "2026-12-28T21:40:00.000Z", step_s: 5, points: 40, services: ["checkout", "payment"], topology: { checkout: ["payment"], payment: [] },
+      metrics: { checkout: { error_rate: checkout }, payment: { error_rate: Array(40).fill(0), p95_ms: slow } },
+      logs: [], spans: [], events: [], changes: [], alerts: [], missing: [],
+    });
+    assert.equal(analyse(make(failing)).firstOnset.payment, null, "the ended blip is ignored");
+    assert.equal(rankSuspects(make(failing), analyse(make(failing)))[0].service, "checkout");
+    assert.equal(analyse(make(Array(40).fill(0))).firstOnset.payment?.metric, "p95_ms", "with nothing else wrong, the blip is still reported");
+  });
+
   await run("Near-ties: traces decide when a victim's metrics cross the limit one reading before the cause", async () => {
     // Seen on Night Shift: all of booking's requests fail, but only half of seats', so booking looked first.
     const rates = { booking: [0.2, 0.49, 0.76, 1], seats: [0.004, 0.2, 0.35, 0.49] };
@@ -417,7 +442,7 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     // Live collection hides Kaval's own fixes from the investigation, but they still count here.
     const shown = markSettled([copies(1, 1, 0), copies(3, 0, 1, true)]).filter((c) => !c.by_kaval);
     assert.equal(fix("payment", shown), null, "still settled after Kaval's own fix is hidden");
-    assert.match(readFileSync("src/lib/sources/live.ts", "utf8"), /markSettled\(recentChanges\(/, "live collection marks before it hides");
+    assert.match(readFileSync("src/lib/sources/live.ts", "utf8"), /markSettled\(recentChanges\(0, /, "live collection marks before it hides");
   });
 
   // ---- sign-in, alerts and the incident loop (steps 4 to 6)
@@ -472,8 +497,10 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
     const { loadIncidents, recoveryTick } = await import("../src/lib/live/incidents");
     type Reply = { status: number; short: string | null; long: string | null }; // values for the 30 s and 1 min windows
     let reply: Reply = { status: 200, short: null, long: null };
+    const asked: string[] = [];
     const server = createServer((req, res) => {
       const q = new URL(req.url ?? "/", "http://x").searchParams.get("query") ?? "";
+      asked.push(q);
       const v = q.includes("[30s]") ? reply.short : reply.long;
       res.statusCode = reply.status;
       res.setHeader("content-type", "application/json");
@@ -506,6 +533,7 @@ const healthy = (svc: string, i: number) => (svc === "kafka" ? null : 0.001 * (i
       const broken = await check({ status: 200, short: "0.5", long: "0.5" });
       assert.equal(broken.state, "not_recovered");
       assert.match(broken.recovery!.note!, /not back to normal/i);
+      assert.ok(asked.length && asked.every((q) => /and on \(service_name\) \(sum by .* > 0\)$/.test(q)), "a service without traffic is unknown, never recovered");
     } finally {
       server.close();
       for (const [k, v] of [["PROM_URL", saved.prom], ["KAVAL_RECOVER_S", saved.rec], ["KAVAL_GIVE_UP_S", saved.up]] as const) {
